@@ -19,8 +19,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      # Tools are outside the pnpm workspace (D-025, D-028, D-043). Their tests
+      # need only the standard library: no PyTorch, no onnxruntime, no weights.
+      - name: Tests of tools/generation
+        working-directory: tools/generation
+        run: python -m unittest discover -s tests
+      - name: Tests of tools/depth
+        working-directory: tools/depth
+        run: node --test
+      - name: Tests of tools/comfy
+        working-directory: tools/comfy
+        run: node --test
