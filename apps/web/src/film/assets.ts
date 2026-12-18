@@ -7,6 +7,8 @@ import { assetIndex, assetUrl } from './preload';
  * Library assets on the GPU: stills with their depth maps and clips as video
  * textures. Loads are deduplicated; the player asks for a window of upcoming
  * shots (`assetWindow`) and releases the rest, so cuts never wait for a file.
+ * Every image load is answered within `IMAGE_TIMEOUT_MS`, so a request that
+ * stays open cannot hold up the start of the film (#176).
  */
 
 export interface LoadedAsset {
@@ -22,6 +24,12 @@ export interface LoadedAsset {
 /** A clip is usable once it can show its first frame; give up on it after this long. */
 const CLIP_TIMEOUT_MS = 15_000;
 
+/** How long a still image or its depth map may take; #176. */
+export const IMAGE_TIMEOUT_MS = 15_000;
+
+/** Loads and decodes one image from the library; the seam tests replace. */
+export type ImageLoader = (url: string) => Promise<HTMLImageElement>;
+
 async function loadImage(url: string): Promise<HTMLImageElement> {
   const image = new Image();
   image.decoding = 'async';
@@ -29,6 +37,27 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   image.src = url;
   await image.decode();
   return image;
+}
+
+/**
+ * `load`, but answered by `ms` at the latest: a request that stays open — no
+ * data, no error — must not hold the whole dream behind it (#176). An answer
+ * that arrives after the deadline is ignored.
+ */
+function withTimeout<T>(load: () => Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    load().then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function imageTexture(image: HTMLImageElement): THREE.Texture {
@@ -87,6 +116,7 @@ export class AssetCache {
     manifest: LibraryManifest,
     private readonly root: string,
     private readonly prepare: (texture: THREE.Texture) => void = () => {},
+    private readonly imageLoader: ImageLoader = loadImage,
   ) {
     this.index = assetIndex(manifest);
     this.loading = new RetryingLoads((id) => this.load(id), {
@@ -146,14 +176,18 @@ export class AssetCache {
       // A moving picture has no single depth map: clips play flat.
       loaded = { asset, texture, depth: null, video, aspect };
     } else {
+      const file = assetUrl(this.root, asset.file);
+      const depthFile = asset.depth ? assetUrl(this.root, asset.depth) : undefined;
       const [image, depthImage] = await Promise.all([
-        loadImage(assetUrl(this.root, asset.file)),
-        asset.depth
-          ? loadImage(assetUrl(this.root, asset.depth)).catch((error: unknown) => {
-              console.warn(`Depth map of "${id}" is not available; the shot plays flat`, error);
-              return null;
-            })
-          : Promise.resolve(null),
+        withTimeout(() => this.imageLoader(file), IMAGE_TIMEOUT_MS, `Image timed out: ${file}`),
+        depthFile === undefined
+          ? Promise.resolve(null)
+          : withTimeout(() => this.imageLoader(depthFile), IMAGE_TIMEOUT_MS, `Depth map timed out: ${depthFile}`).catch(
+              (error: unknown) => {
+                console.warn(`Depth map of "${id}" is not available; the shot plays flat`, error);
+                return null;
+              },
+            ),
       ]);
       const texture = imageTexture(image);
       const depth = depthImage ? imageTexture(depthImage) : null;
