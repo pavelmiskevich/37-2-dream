@@ -23,6 +23,7 @@ import { createAwakening, type Awakening } from './awakening';
 import { showBrokenScreen } from './broken-screen';
 import { DreamStartError, failureMessage, soundStoppedBySystem } from './failure';
 import { SLEEP_UNAVAILABLE } from './lines';
+import { createPauseController } from './pause';
 import { createPauseScreen } from './pause-screen';
 import { DEFAULT_LENGTH, dreamUrl, parseDreamQuery, queryWithDream } from './query';
 import { readSettings, writeSettings } from './settings';
@@ -90,7 +91,6 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   let context: AudioContext | null = null;
   let audio: AudioEngine | null = null;
   let awakening: Awakening | null = null;
-  let paused = false;
 
   // A phone would dim and lock its screen during a dream nobody touches.
   let wakeLock: WakeLockSentinel | null = null;
@@ -112,31 +112,31 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   /** Set once the dream broke after the click: nothing pauses or goes on any more (#81). */
   let broken = false;
 
-  const pause = () => {
-    if (broken || paused || (phase !== 'dreaming' && phase !== 'waking')) return;
-    paused = true;
-    root.dataset.paused = '';
-    player?.pause();
-    awakening?.pause();
-    void context?.suspend().catch(() => {});
-    pauseScreen.show();
-  };
-  const resume = () => {
-    if (!paused) return;
-    paused = false;
-    delete root.dataset.paused;
-    pauseScreen.hide();
-    const go = () => {
-      if (paused) return;
+  const pauseController = createPauseController({
+    canPause: () => !broken && (phase === 'dreaming' || phase === 'waking'),
+    isHidden: () => document.hidden,
+    getContext: () => context,
+    onPause: () => {
+      root.dataset.paused = '';
+      player?.pause();
+      awakening?.pause();
+      pauseScreen.show();
+    },
+    onResume: () => {
+      delete root.dataset.paused;
+      pauseScreen.hide();
       player?.resume();
       awakening?.resume();
-    };
-    // The film runs on the audio clock: it goes on once the sound does.
-    if (context) void context.resume().catch(() => {}).then(go);
-    else go();
-    // The lock is dropped whenever the page is hidden.
-    keepAwake();
-  };
+      // The lock is dropped whenever the page is hidden.
+      keepAwake();
+    },
+    onReset: () => {
+      delete root.dataset.paused;
+      pauseScreen.hide();
+    },
+  });
+  const pause = () => pauseController.pause();
+  const resume = () => pauseController.resume();
   const pauseScreen = createPauseScreen({
     onResume: resume,
     // Waking up early: back to the falling-asleep screen of the same dream.
@@ -145,7 +145,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
 
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.repeat) return;
-    if (paused) resume();
+    if (pauseController.paused) resume();
     else pause();
   });
   document.addEventListener('visibilitychange', () => {
@@ -176,9 +176,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     if (broken) return;
     broken = true;
     root.dataset.broken = '';
-    paused = false;
-    delete root.dataset.paused;
-    pauseScreen.hide();
+    pauseController.reset();
     player?.stop();
     awakening?.pause();
     audio?.dispose(0.5);
@@ -204,7 +202,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     // (a call, the output device gone), the dream must pause, not stand still.
     const sound = context;
     sound?.addEventListener('statechange', () => {
-      if (soundStoppedBySystem(sound.state, paused)) pause();
+      if (soundStoppedBySystem(sound.state, pauseController.paused)) pause();
     });
     // The awakening's recordings (D-032) load during the dream; nothing waits for them.
     audio = context
