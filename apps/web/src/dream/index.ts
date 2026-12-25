@@ -27,6 +27,7 @@ import { createPauseScreen } from './pause-screen';
 import { DEFAULT_LENGTH, dreamUrl, parseDreamQuery, queryWithDream } from './query';
 import { readSettings, writeSettings } from './settings';
 import { createSleepScreen, type SleepChoice } from './sleep-screen';
+import { createWakeLockController } from './wake-lock';
 import { wakingFrame, wakingSamples } from './waking';
 
 /**
@@ -93,21 +94,12 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   let paused = false;
 
   // A phone would dim and lock its screen during a dream nobody touches.
-  let wakeLock: WakeLockSentinel | null = null;
-  const keepAwake = () => {
-    if (!('wakeLock' in navigator)) return;
-    void navigator.wakeLock
-      .request('screen')
-      .then((lock) => {
-        if (phase === 'dreaming' || phase === 'waking') wakeLock = lock;
-        else void lock.release().catch(() => {});
-      })
-      .catch(() => {});
-  };
-  const letSleep = () => {
-    void wakeLock?.release().catch(() => {});
-    wakeLock = null;
-  };
+  const wakeLock = createWakeLockController({
+    wakeLock: 'wakeLock' in navigator ? navigator.wakeLock : null,
+    canHold: () => phase === 'dreaming' || phase === 'waking',
+  });
+  const keepAwake = () => wakeLock.acquire();
+  const letSleep = () => wakeLock.release();
 
   /** Set once the dream broke after the click: nothing pauses or goes on any more (#81). */
   let broken = false;
