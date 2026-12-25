@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { generateProfile } from '../profile';
-import { DREAM_MOTIFS } from '../scenes';
+import { deepFreeze } from '../freeze';
+import { DREAM_LENGTH_MINUTES, PROFILE_INTENSITY_KEYS, generateProfile } from '../profile';
+import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from '../scenes';
 import { normalizeSeed, type DreamSeed } from '../seed';
 import { profileRng } from '../streams';
 import { testSeeds } from '../test-utils';
 import { ENGINE_VERSION } from '../version';
-import { SCARE_COUNT } from './beats';
-import { MAX_LOCATION_RUN, assetCooldown, castFrames } from './cast';
+import { BEAT_MS, BEAT_ROLES, SCARE_COUNT } from './beats';
+import { COMPATIBILITY, LOCATION_LEANINGS, MAX_LOCATION_RUN, MOTIF_LEANINGS, assetCooldown, castFrames } from './cast';
+import { FALL_ENDING } from './ending';
 import { DREAM_LENGTH_SECONDS, FILM_SOUNDS, type DreamFilm, type DreamLength, type Shot } from './film';
-import { MIN_SHOT_MS, generateFilm } from './generate';
-import { isWakingFrame, type LibraryAsset, type LibraryManifest, type LocationTag } from './library';
+import { CLIP_HOLD_MS, MIN_SHOT_MS, generateFilm } from './generate';
+import { OBJECT_LOCATIONS } from './journal';
+import { LOCATION_TAGS, MOOD_TAGS, MOTIF_TAGS, PEOPLE_TAGS, TIME_TAGS, isWakingFrame, type LibraryAsset, type LibraryManifest, type LocationTag } from './library';
 import { MIN_FLASH_GAP_MS } from './look';
-import { planPlaces } from './places';
+import { DREAM_PLACES, planPlaces } from './places';
+import { DREAM_BEDS } from './sound';
 import { filmRng } from './streams';
 import { TEST_LIBRARY, TEST_LIBRARY_NO_SCARES } from './test-library';
 
@@ -33,16 +37,34 @@ const films: Record<DreamLength, DreamFilm[]> = {
   long: seeds.map((seed) => generateFilm(seed, 'long', TEST_LIBRARY)),
 };
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const inner of Object.values(value)) deepFreeze(inner);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 // A thousand films of each length are checked; give the slow CI machine room.
 const SLOW = 60_000;
+
+const MODULE_CONSTANTS = {
+  DREAM_LENGTH_MINUTES,
+  PROFILE_INTENSITY_KEYS,
+  MOTIF_SOURCES,
+  DREAM_MOTIFS,
+  AWAKENING_REASONS,
+  DREAM_LENGTH_SECONDS,
+  FILM_SOUNDS,
+  LOCATION_TAGS,
+  MOTIF_TAGS,
+  PEOPLE_TAGS,
+  MOOD_TAGS,
+  TIME_TAGS,
+  BEAT_ROLES,
+  BEAT_MS,
+  SCARE_COUNT,
+  LOCATION_LEANINGS,
+  MOTIF_LEANINGS,
+  COMPATIBILITY,
+  FALL_ENDING,
+  CLIP_HOLD_MS,
+  OBJECT_LOCATIONS,
+  DREAM_PLACES,
+  DREAM_BEDS,
+};
 
 describe('generateFilm: purity', () => {
   it('gives deeply equal films for the same seed and length, regardless of what ran in between', () => {
@@ -56,6 +78,16 @@ describe('generateFilm: purity', () => {
   it('reads the library without changing it', () => {
     const frozen = deepFreeze(JSON.parse(JSON.stringify(TEST_LIBRARY)) as LibraryManifest);
     expect(generateFilm(SNAPSHOT_SEEDS[1]!, 'long', frozen)).toEqual(generateFilm(SNAPSHOT_SEEDS[1]!, 'long', TEST_LIBRARY));
+  });
+
+  it('keeps exported module constants frozen and unchanged across consecutive calls', () => {
+    const before = JSON.stringify(MODULE_CONSTANTS);
+    generateFilm(SNAPSHOT_SEEDS[0]!, 'short', TEST_LIBRARY);
+    generateFilm(SNAPSHOT_SEEDS[1]!, 'long', TEST_LIBRARY);
+    expect(JSON.stringify(MODULE_CONSTANTS)).toBe(before);
+    for (const value of Object.values(MODULE_CONSTANTS)) {
+      expect(Object.isFrozen(value)).toBe(true);
+    }
   });
 
   it('survives a JSON round trip unchanged', () => {

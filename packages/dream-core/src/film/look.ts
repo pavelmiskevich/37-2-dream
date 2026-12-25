@@ -5,6 +5,7 @@
  * and flickers, and the fever burns hottest at the peaks of tension.
  */
 import { weightedPick } from '../catalog';
+import { deepFreeze } from '../freeze';
 import { clamp, clamp01, lerp, round } from '../math';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
@@ -14,7 +15,7 @@ import type { CameraMove, CutKind, DreamLength, FilmLook } from './film';
 /** Moves the edit picks; `fall` is only ever the last height of a fall ending (ending.ts). */
 type CameraKind = Exclude<CameraMove['kind'], 'fall'>;
 
-const CAMERA_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CameraKind, number>>>>> = {
+const CAMERA_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CameraKind, number>>>>> = deepFreeze({
   opening: { drift: 3, push: 2, still: 1, pull: 1 },
   build: { push: 3, drift: 2, sway: 1.5 },
   // The shot that lasts too long: a slow creep towards something.
@@ -24,7 +25,7 @@ const CAMERA_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CameraKi
   scare: { push: 2, still: 2 },
   recovery: { drift: 2, pull: 2, sway: 1 },
   climax: { sway: 3, push: 3, drift: 1 },
-};
+});
 
 /** Largest centre offset that keeps the frame edges out of view at `zoom`. */
 function panLimit(zoom: number): number {
@@ -105,7 +106,7 @@ export function lookFor(role: BeatRole, tension: number, profile: DreamProfile, 
   };
 }
 
-const CUT_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CutKind, number>>>>> = {
+const CUT_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CutKind, number>>>>> = deepFreeze({
   opening: { fade: 3, blink: 2, hard: 1 },
   build: { hard: 4, blink: 1.5, fade: 1 },
   anticipation: { fade: 1, hard: 1 },
@@ -114,13 +115,13 @@ const CUT_WEIGHTS: Readonly<Record<BeatRole, Readonly<Partial<Record<CutKind, nu
   scare: { hard: 1 },
   recovery: { blink: 2, fade: 2, hard: 1 },
   climax: { hard: 5, flash: 1.5, blink: 1 },
-};
+});
 
 /** Transition lengths, ms. */
-const CUT_MS: Readonly<Record<DreamLength, Readonly<Record<Exclude<CutKind, 'hard'>, readonly [number, number]>>>> = {
+const CUT_MS: Readonly<Record<DreamLength, Readonly<Record<Exclude<CutKind, 'hard'>, readonly [number, number]>>>> = deepFreeze({
   short: { fade: [300, 800], blink: [200, 400], flash: [80, 150] },
   long: { fade: [500, 1500], blink: [250, 450], flash: [80, 150] },
-};
+});
 
 /** Flashes are at least this far apart (D-009: never more than three a second). */
 export const MIN_FLASH_GAP_MS = 1000;
