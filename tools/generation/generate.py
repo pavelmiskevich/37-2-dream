@@ -30,7 +30,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import thermal
 
@@ -259,6 +259,42 @@ def existing_ids(library: Path, manifest: dict[str, Any]) -> set[str]:
     if stills.is_dir():
         ids |= {p.stem for p in stills.glob("*.webp")}
     return ids
+
+
+def cleanup_orphan_stills(
+    library: Path, manifest: dict[str, Any], *, dry_run: bool = False
+) -> list[str]:
+    """Remove unregistered stills and leftover temp files in ``library``.
+
+    Returns POSIX-style paths relative to ``library`` in sorted order.
+    """
+    registered_ids = {
+        a["id"] for a in manifest["assets"] if a.get("kind", "still") == "still"
+    }
+    registered_files = {
+        str(a["file"]).replace("\\", "/")
+        for a in manifest["assets"]
+        if a.get("file")
+    }
+    targets: list[Path] = []
+    if library.is_dir():
+        targets.extend(p for p in library.glob("*.tmp") if p.is_file())
+    stills = library / STILLS_DIR
+    if stills.is_dir():
+        targets.extend(p for p in stills.glob("*.tmp") if p.is_file())
+        for p in stills.glob("*.webp"):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(library).as_posix()
+            if p.stem not in registered_ids and rel not in registered_files:
+                targets.append(p)
+    targets.sort(key=lambda p: p.relative_to(library).as_posix())
+    removed: list[str] = []
+    for p in targets:
+        if not dry_run:
+            p.unlink(missing_ok=True)
+        removed.append(p.relative_to(library).as_posix())
+    return removed
 
 
 # --------------------------------------------------------------------------
@@ -528,8 +564,42 @@ class Generator:
 def save_webp(image: Any, path: Path, quality: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".webp.tmp")
-    image.save(tmp, format="WEBP", quality=quality, method=6)
-    os.replace(tmp, path)
+    try:
+        image.save(tmp, format="WEBP", quality=quality, method=6)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def commit_still(
+    image: Any,
+    scene: Scene,
+    catalog: Catalog,
+    library: Path,
+    manifest_path: Path,
+    *,
+    width: int,
+    height: int,
+    quality: int,
+    source: str,
+    saver: Callable[[Any, Path, int], None] = save_webp,
+    writer: Callable[[Path, Any], None] = write_json_atomic,
+) -> None:
+    """Save a still and update ``library.json``, rolling back a new orphan on failure."""
+    webp_path = library / STILLS_DIR / f"{scene.id}.webp"
+    existed_before = webp_path.exists()
+    try:
+        saver(image, webp_path, quality)
+        manifest = upsert_asset(
+            load_manifest(manifest_path),
+            make_asset(scene, catalog, width=width, height=height, source=source),
+        )
+        writer(manifest_path, manifest)
+    except BaseException:
+        if not existed_before:
+            webp_path.unlink(missing_ok=True)
+        raise
 
 
 # --------------------------------------------------------------------------
@@ -606,9 +676,17 @@ def main(argv: list[str] | None = None) -> int:
     catalog = load_catalog(args.catalog)
     manifest_path = args.library / MANIFEST_NAME
     manifest = load_manifest(manifest_path)
+    cleaned = cleanup_orphan_stills(args.library, manifest, dry_run=args.dry_run)
+    if cleaned:
+        action = "would clean" if args.dry_run else "cleaned"
+        print(f"[gen] {action} {len(cleaned)} orphan/temp file(s): {', '.join(cleaned)}")
+    existing = existing_ids(args.library, manifest)
+    if args.dry_run and cleaned:
+        orphan_stems = {Path(rel).stem for rel in cleaned if rel.endswith(".webp")}
+        existing -= orphan_stems
     todo = select_scenes(
         catalog,
-        existing_ids(args.library, manifest),
+        existing,
         ids=args.ids,
         max_priority=args.max_priority,
         limit=args.limit,
@@ -659,12 +737,17 @@ def main(argv: list[str] | None = None) -> int:
                         watchdog=wd,
                     ),
                 )
-                save_webp(image, args.library / STILLS_DIR / f"{scene.id}.webp", args.quality)
-                manifest = upsert_asset(
-                    load_manifest(manifest_path),
-                    make_asset(scene, catalog, width=args.width, height=args.height, source=profile.source),
+                commit_still(
+                    image,
+                    scene,
+                    catalog,
+                    args.library,
+                    manifest_path,
+                    width=args.width,
+                    height=args.height,
+                    quality=args.quality,
+                    source=profile.source,
                 )
-                write_json_atomic(manifest_path, manifest)
                 mem = _device_memory(gen.torch, device)
                 peak = _process_peak_gib()
                 print(
