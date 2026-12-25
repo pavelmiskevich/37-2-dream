@@ -43,6 +43,7 @@ export {
 // Registry of intrusions and the planned awakening (D-020).
 export {
   AWAKENING_REASONS,
+  AWAKENING_TEMPERATURE,
   DREAM_MOTIFS,
   MOTIF_SOURCES,
   type AwakeningParams,
