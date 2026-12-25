@@ -1,5 +1,5 @@
 {
-  "engineVersion": 16,
+  "engineVersion": 17,
   "seed": "DREAM-0000-0000-0000",
   "length": "short",
   "duration": 37,
@@ -833,7 +833,7 @@
       }
     },
     {
-      "at": 16.079,
+      "at": 16.279,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -842,7 +842,7 @@
       }
     },
     {
-      "at": 16.079,
+      "at": 16.279,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -877,7 +877,7 @@
       }
     },
     {
-      "at": 17.948,
+      "at": 18.032,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -886,7 +886,7 @@
       }
     },
     {
-      "at": 17.948,
+      "at": 18.032,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -971,21 +971,12 @@
       }
     },
     {
-      "at": 26,
+      "at": 26.336,
       "sound": "hum",
       "action": "set",
       "params": {
         "volume": 0.368,
         "muffle": 0.3
-      }
-    },
-    {
-      "at": 26,
-      "sound": "vacuum",
-      "action": "set",
-      "params": {
-        "volume": 0.672,
-        "turbine": 0.449
       }
     },
     {

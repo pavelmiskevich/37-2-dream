@@ -111,7 +111,14 @@ export function planSound(
   };
   const beatAt = (ms: number): Beat => beats.find((b) => ms < b.start + b.duration) ?? (beats[beats.length - 1] as Beat);
   const tension = (ms: number): number => tensionAt(beatAt(ms), ms);
-  const calmBeats = beats.filter((b) => b.role !== 'scare' && b.role !== 'false_alarm');
+  const isSharp = (role: Beat['role']): boolean => role === 'scare' || role === 'false_alarm';
+  const calmBeats = beats.filter((b) => !isSharp(b.role));
+  const afterSharpBeat = new Set<Beat>();
+  for (let i = 1; i < beats.length; i++) {
+    const prev = beats[i - 1] as Beat;
+    const curr = beats[i] as Beat;
+    if (isSharp(prev.role) && !isSharp(curr.role)) afterSharpBeat.add(curr);
+  }
 
   // The hum is always there: the dream's room tone.
   cue(0, 'hum', 'start', { volume: lerp(0.3, 0.5, rng.next()) });
@@ -183,23 +190,9 @@ export function planSound(
     heard(start, bed);
   }
 
-  // The mix follows the tension: set a moment before every calm beat's cut,
-  // then every few seconds along a long beat.
-  for (const beat of calmBeats) {
-    const lead = rng.range(0, 600);
-    const muffle = beat.role === 'recovery' ? 0.6 : beat.role === 'release' ? 0.3 : 0;
-    const steps = Math.max(1, Math.round(beat.duration / MIX_STEP_MS));
-    for (let step = 0; step < steps; step++) {
-      const moment = beat.start + (beat.duration * step) / steps;
-      const ms = step === 0 ? at(beat.start - lead) : at(moment);
-      if (ms === 0) continue;
-      cue(ms, 'hum', 'set', { volume: lerp(0.25, 0.7, tensionAt(beat, moment)), muffle });
-      for (const bed of BEDS) {
-        const start = bedStart.get(bed);
-        if (start !== undefined && start < ms) cue(ms, bed, 'set', bedParams(bed, moment));
-      }
-    }
-  }
+  // Draw calm-beat mix leads in their original RNG slot before swing and
+  // false-alarm draws so existing dreams keep the same random stream.
+  const calmLeads = new Map<Beat, number>(calmBeats.map((beat) => [beat, rng.range(0, 600)]));
 
   // The swing creaks over every run of shots that shows it, starting before the cut.
   const swingRuns: { start: number; end: number }[] = [];
@@ -224,6 +217,7 @@ export function planSound(
   }
 
   // Waiting: the breath quickens, then is held as the mix drops into silence.
+  const vacuumRoars: { from: number; to: number }[] = [];
   for (const beat of beats) {
     const hush = hushes.get(beat) ?? 0;
     if (beat.role === 'anticipation') {
@@ -254,6 +248,7 @@ export function planSound(
         if (pick === 'beep') heard(beat.start, 'monitor');
       } else {
         // The vacuum lunges at full strength for a moment, then settles back.
+        vacuumRoars.push({ from: at(beat.start), to: at(beat.start + roar) });
         cue(beat.start, 'vacuum', 'set', { volume: 1, turbine: 1 });
         cue(beat.start + roar, 'vacuum', 'set', bedParams('vacuum', beat.start + roar));
       }
@@ -263,6 +258,30 @@ export function planSound(
       cue(beat.start - hush, 'silence', 'start', { depth: 1 });
       cue(beat.start, 'silence', 'stop');
       cue(beat.start, 'stinger', 'hit', { volume: 1 });
+    }
+  }
+
+  // The mix follows the tension: set a moment before every calm beat's cut
+  // (never before a preceding scare or false alarm ends, #185), then every few
+  // seconds along a long beat.
+  const inVacuumRoar = (ms: number): boolean => vacuumRoars.some((window) => ms >= window.from && ms <= window.to);
+  for (const beat of calmBeats) {
+    const lead = calmLeads.get(beat) ?? 0;
+    const afterSharp = afterSharpBeat.has(beat);
+    const muffle = beat.role === 'recovery' ? 0.6 : beat.role === 'release' ? 0.3 : 0;
+    const steps = Math.max(1, Math.round(beat.duration / MIX_STEP_MS));
+    for (let step = 0; step < steps; step++) {
+      const moment = beat.start + (beat.duration * step) / steps;
+      const ms = step === 0 ? (afterSharp ? at(beat.start) : at(beat.start - lead)) : at(moment);
+      if (ms === 0) continue;
+      cue(ms, 'hum', 'set', { volume: lerp(0.25, 0.7, tensionAt(beat, moment)), muffle });
+      for (const bed of BEDS) {
+        const start = bedStart.get(bed);
+        if (start === undefined || start >= ms) continue;
+        // Skip vacuum updates while a false-alarm roar holds it at full power (#178).
+        if (bed === 'vacuum' && inVacuumRoar(ms)) continue;
+        cue(ms, bed, 'set', bedParams(bed, moment));
+      }
     }
   }
 
