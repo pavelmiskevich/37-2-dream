@@ -55,21 +55,28 @@ export function itemWeight<Id extends CatalogId>(item: CatalogItem<Id>, context:
 }
 
 /**
- * Picks one item with probability proportional to `weightOf(item)`. Items with
- * weight 0 are never picked. Throws if the list is empty, a weight is negative
- * or not finite, or all weights are 0.
+ * Evaluates and validates `weightOf` once per item in order, accumulating the
+ * total weight left-to-right. Throws if any weight is negative or not finite.
  */
-export function weightedPick<T>(items: readonly T[], weightOf: (item: T) => number, rng: Rng): T {
-  const weights = items.map((item, i) => {
-    const weight = weightOf(item);
+function collectWeights<T>(items: readonly T[], weightOf: (item: T) => number): { weights: number[]; total: number } {
+  const weights: number[] = new Array<number>(items.length);
+  let total = 0;
+  for (let i = 0; i < items.length; i++) {
+    const weight = weightOf(items[i] as T);
     if (!Number.isFinite(weight) || weight < 0) {
       throw new RangeError(`weightedPick: weight of item ${i} is ${weight}.`);
     }
-    return weight;
-  });
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  if (total <= 0) throw new RangeError('weightedPick: nothing to pick (total weight is 0).');
+    weights[i] = weight;
+    total += weight;
+  }
+  return { weights, total };
+}
 
+/**
+ * Picks one item using precomputed non-negative weights whose sum `total > 0`.
+ * Consumes exactly one `rng.next()` call.
+ */
+function pickByWeights<T>(items: readonly T[], weights: readonly number[], total: number, rng: Rng): T {
   const target = rng.next() * total;
   let cumulative = 0;
   let lastPickable = -1;
@@ -85,6 +92,17 @@ export function weightedPick<T>(items: readonly T[], weightOf: (item: T) => numb
 }
 
 /**
+ * Picks one item with probability proportional to `weightOf(item)`. Items with
+ * weight 0 are never picked. Throws if the list is empty, a weight is negative
+ * or not finite, or all weights are 0.
+ */
+export function weightedPick<T>(items: readonly T[], weightOf: (item: T) => number, rng: Rng): T {
+  const { weights, total } = collectWeights(items, weightOf);
+  if (total <= 0) throw new RangeError('weightedPick: nothing to pick (total weight is 0).');
+  return pickByWeights(items, weights, total, rng);
+}
+
+/**
  * Picks up to `count` distinct items, each draw weighted like `weightedPick`
  * among the items not drawn yet. Stops early when nothing pickable is left.
  */
@@ -96,8 +114,10 @@ export function weightedSample<T>(
 ): T[] {
   const pool = [...items];
   const picked: T[] = [];
-  while (picked.length < count && pool.some((item) => weightOf(item) > 0)) {
-    const item = weightedPick(pool, weightOf, rng);
+  while (picked.length < count) {
+    const { weights, total } = collectWeights(pool, weightOf);
+    if (total <= 0) break;
+    const item = pickByWeights(pool, weights, total, rng);
     picked.push(item);
     pool.splice(pool.indexOf(item), 1);
   }
@@ -113,7 +133,7 @@ export function pickFromCatalog<Id extends CatalogId>(
   rng: Rng,
   context: PickContext<Id>,
 ): CatalogItem<Id> | undefined {
-  const weightOf = (item: CatalogItem<Id>): number => itemWeight(item, context);
-  if (!catalog.some((item) => weightOf(item) > 0)) return undefined;
-  return weightedPick(catalog, weightOf, rng);
+  const { weights, total } = collectWeights(catalog, (item) => itemWeight(item, context));
+  if (total <= 0) return undefined;
+  return pickByWeights(catalog, weights, total, rng);
 }
