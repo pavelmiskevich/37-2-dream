@@ -49,9 +49,6 @@ export interface PlayerStats {
   misses: number;
 }
 
-/** Shots preloaded before playback starts. */
-const START_READY = 2;
-
 /** The first shot's asset did not load, so the film cannot start (#81). */
 export class FilmAssetError extends Error {
   constructor(readonly assetId: string) {
@@ -108,9 +105,12 @@ export class FilmPlayer {
   }
 
   /**
-   * Sets the film and waits for the assets of its first shots (from `from`).
+   * Sets the film and waits for the asset of its first shot (from `from`).
    * Rejects with `FilmAssetError` when the first shot's asset cannot be
    * loaded: a film that would open on a black screen does not start (#81).
+   * The rest of the opening window keeps warming in the background — the film
+   * does not stand on the loading screen for a second picture (#176); a shot
+   * whose file is still on its way plays black until it arrives.
    */
   async load(film: DreamFilm, from = 0): Promise<void> {
     this.stop();
@@ -120,10 +120,9 @@ export class FilmPlayer {
     this.windowShot = first;
     const ids = assetWindow(film.shots, first);
     this.assets.keep(ids);
-    const ready = assetWindow(film.shots, first, START_READY - 1, 0);
-    const loaded = await Promise.all(ready.map((id) => this.assets.request(id)));
-    const firstId = ready[0];
-    if (firstId !== undefined && loaded[0] === null) throw new FilmAssetError(firstId);
+    const firstId = film.shots[first]?.assetId;
+    if (firstId === undefined) return;
+    if ((await this.assets.request(firstId)) === null) throw new FilmAssetError(firstId);
   }
 
   /** Plays the loaded film; resolves when it is over (or stopped). */
@@ -240,8 +239,8 @@ export class FilmPlayer {
       // One miss per shot that had to wait, not one per frame of waiting (#81).
       if (this.missedShot !== at.index) this.stats.misses++;
       this.missedShot = at.index;
-      // The shot is black while its file is missing; ask again (the cache paces the retries).
-      void this.assets.request(at.shot.assetId);
+      // The shot is black while its file is missing; ask again without a wait timer (the cache paces the retries).
+      this.assets.warm(at.shot.assetId);
     }
     this.syncVideo(loaded, at?.local ?? 0, at?.shot, held);
     if (at) this.cueNextClip(film.shots[at.index + 1]);
