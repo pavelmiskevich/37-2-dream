@@ -83,6 +83,13 @@ export const SCARE_COUNT: Readonly<Record<DreamLength, { min: number; max: numbe
   long: { min: 1, max: 2 },
 };
 
+/**
+ * Shortest elastic beat, ms. Mirrors `MIN_SHOT_MS` in `generate.ts` (defined
+ * here to avoid a circular import) so elastic beats never produce shots below
+ * 300 ms.
+ */
+export const MIN_ELASTIC_BEAT_MS = 300;
+
 /** Length of the film, ms. Short is exact; long follows the profile's `dreamLength`. */
 export function filmLengthMs(length: DreamLength, profile: DreamProfile): number {
   const { min, max } = DREAM_LENGTH_SECONDS[length];
@@ -103,7 +110,7 @@ export function scareCount(length: DreamLength, profile: DreamProfile, hasScares
   return roll < lerp(0.3, 0.9, profile.jumpscareIntensity) ? max : min;
 }
 
-type Wave = 'false' | 'scare';
+export type Wave = 'false' | 'scare';
 
 interface Draft {
   role: BeatRole;
@@ -129,10 +136,21 @@ function meanWave(length: DreamLength, wave: Wave): number {
  * them, never two scare waves in a row (the cooldown). Scares lean towards
  * the end, where the tension is highest.
  */
-function arrangeWaves(falses: number, scares: number, rng: Rng): Wave[] {
+export function arrangeWaves(falses: number, scares: number, rng: Rng): Wave[] {
+  if (!Number.isInteger(falses) || falses < 0) {
+    throw new RangeError(`arrangeWaves: falses must be a non-negative integer, got ${falses}.`);
+  }
+  if (!Number.isInteger(scares) || scares < 0) {
+    throw new RangeError(`arrangeWaves: scares must be a non-negative integer, got ${scares}.`);
+  }
+  if (scares > falses + 1) {
+    throw new RangeError(
+      `arrangeWaves: cannot place ${scares} scares with ${falses} false waves (max ${falses + 1} gaps).`,
+    );
+  }
   const gaps = Array.from({ length: falses + 1 }, (_, i) => i);
   const chosen: number[] = [];
-  for (let i = 0; i < scares && gaps.length > 0; i++) {
+  for (let i = 0; i < scares; i++) {
     const gap = weightedPick(gaps, (g) => 1 + g, rng);
     chosen.push(gap);
     gaps.splice(gaps.indexOf(gap), 1);
@@ -180,7 +198,7 @@ export function planBeats(
 ): Beat[] {
   const ranges = BEAT_MS[length];
   const fixedMean = mean(ranges.opening) + mean(ranges.climax) + scares * meanWave(length, 'scare');
-  const minFalses = scares === 1 ? 0 : 1;
+  const minFalses = Math.max(scares === 1 ? 0 : 1, scares - 1);
   const falses = Math.max(minFalses, Math.round((totalMs - fixedMean) / meanWave(length, 'false')));
   const waves = arrangeWaves(falses, scares, rng);
 
@@ -197,14 +215,37 @@ export function planBeats(
   for (const wave of waves) WAVE_ROLES[wave].forEach(add);
   add('climax');
 
-  // Stretch the elastic beats so that everything adds up to `totalMs`; the
-  // climax absorbs the rounding.
+  // Stretch the elastic beats so that everything adds up to `totalMs`; every
+  // elastic beat stays at least `MIN_ELASTIC_BEAT_MS` so non-scare shots never
+  // fall below `MIN_SHOT_MS`. The climax absorbs the rounding when it has room.
   const fixedMs = drafts.reduce((sum, d) => sum + (d.elastic ? 0 : d.ms), 0);
+  const elasticCount = drafts.filter((d) => d.elastic).length;
+  const elasticBudget = totalMs - fixedMs;
+  if (!Number.isFinite(totalMs) || elasticBudget < elasticCount * MIN_ELASTIC_BEAT_MS) {
+    throw new RangeError(
+      `planBeats: totalMs (${totalMs}) cannot fit fixed beats (${fixedMs} ms) plus ${elasticCount} elastic beats of at least ${MIN_ELASTIC_BEAT_MS} ms.`,
+    );
+  }
   const elasticMs = drafts.reduce((sum, d) => sum + (d.elastic ? d.ms : 0), 0);
-  const scale = (totalMs - fixedMs) / elasticMs;
-  for (const draft of drafts) if (draft.elastic) draft.ms = Math.round(draft.ms * scale);
+  const scale = elasticMs > 0 ? elasticBudget / elasticMs : 0;
+  for (const draft of drafts) {
+    if (draft.elastic) draft.ms = Math.max(MIN_ELASTIC_BEAT_MS, Math.round(draft.ms * scale));
+  }
+  let diff = totalMs - drafts.reduce((sum, d) => sum + d.ms, 0);
   const climax = drafts[drafts.length - 1] as Draft;
-  climax.ms += totalMs - drafts.reduce((sum, d) => sum + d.ms, 0);
+  if (climax.ms + diff >= MIN_ELASTIC_BEAT_MS) {
+    climax.ms += diff;
+  } else {
+    // Climax cannot absorb the negative surplus alone without dropping below
+    // MIN_ELASTIC_BEAT_MS; trim elastic beats from the end.
+    for (let i = drafts.length - 1; i >= 0 && diff < 0; i--) {
+      const draft = drafts[i] as Draft;
+      if (!draft.elastic) continue;
+      const take = Math.min(-diff, draft.ms - MIN_ELASTIC_BEAT_MS);
+      draft.ms -= take;
+      diff += take;
+    }
+  }
 
   const anxiety = lerp(0.8, 1.15, profile.anxiety);
   const baseAt = (ms: number): number => lerp(0.1, 0.45, ms / totalMs);
