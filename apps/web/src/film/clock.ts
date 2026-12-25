@@ -13,22 +13,42 @@ export interface PlayerClock {
   latency(): number;
 }
 
-export function performanceClock(): PlayerClock {
-  return { now: () => performance.now() / 1000, latency: () => 0 };
+export interface AudioClockSource {
+  readonly currentTime: number;
+  readonly state: AudioContextState;
+  getOutputTimestamp?: () => AudioTimestamp;
+}
+
+export function performanceClock(nowMs: () => number = () => performance.now()): PlayerClock {
+  return { now: () => nowMs() / 1000, latency: () => 0 };
 }
 
 /**
  * The audio clock as heard (`getOutputTimestamp`), interpolated between its
- * updates with `performance.now`, so frames get smooth times. Falls back to
- * `currentTime` where output timestamps are missing.
+ * updates with `performance.now`, so frames get smooth times. Clamped above by
+ * `currentTime` so a stale timestamp after resume cannot jump ahead and
+ * freeze the monotonic clock (#184). Falls back to `currentTime` where output
+ * timestamps are missing.
  */
-export function audioClock(context: AudioContext): PlayerClock {
+export function audioClock(
+  context: AudioClockSource,
+  nowMs: () => number = () => performance.now(),
+): PlayerClock {
   let last = 0;
   const heard = (): number | null => {
     const stamp = typeof context.getOutputTimestamp === 'function' ? context.getOutputTimestamp() : null;
-    if (!stamp || stamp.contextTime === undefined || !stamp.performanceTime) return null;
-    if (context.state !== 'running') return stamp.contextTime;
-    return stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000;
+    if (
+      !stamp ||
+      typeof stamp.contextTime !== 'number' ||
+      !Number.isFinite(stamp.contextTime) ||
+      typeof stamp.performanceTime !== 'number' ||
+      !Number.isFinite(stamp.performanceTime) ||
+      stamp.performanceTime <= 0
+    ) {
+      return null;
+    }
+    if (context.state !== 'running') return Math.min(context.currentTime, stamp.contextTime);
+    return Math.min(context.currentTime, stamp.contextTime + (nowMs() - stamp.performanceTime) / 1000);
   };
   return {
     now: () => {
