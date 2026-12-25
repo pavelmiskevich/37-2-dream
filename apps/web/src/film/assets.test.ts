@@ -1,6 +1,6 @@
 import type { LibraryAsset, LibraryManifest } from '@dream/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AssetCache, IMAGE_TIMEOUT_MS, IMAGE_WAIT_MS, type LoadedAsset } from './assets';
+import { AssetCache, DEPTH_TIMEOUT_MS, IMAGE_TIMEOUT_MS, IMAGE_WAIT_MS, type LoadedAsset } from './assets';
 import { LOAD_RETRY_MS } from './loads';
 
 /** A still; with a depth map when `depth` is set. */
@@ -78,18 +78,25 @@ describe('AssetCache with a capped image wait (#176)', () => {
 
   it('serves a still whose depth map hangs, playing it flat', async () => {
     fakeClock();
-    const loader = fakeLoader({ late: ['depth/'] });
-    const cache = new AssetCache(library(still('yard', { depth: true })), '/library/', undefined, loader.loadImage);
-    const yard = request(cache, 'yard');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const loader = fakeLoader({ late: ['depth/'] });
+      const cache = new AssetCache(library(still('yard', { depth: true })), '/library/', undefined, loader.loadImage);
+      const yard = request(cache, 'yard');
 
-    await vi.advanceTimersByTimeAsync(IMAGE_WAIT_MS);
+      await vi.advanceTimersByTimeAsync(DEPTH_TIMEOUT_MS);
 
-    // The depth map is optional, so it is given much less time than the picture:
-    // the shot is served on time, without depth, instead of arriving late.
-    expect(yard.current).toBeDefined();
-    expect(yard.current!.depth).toBeNull();
-    expect(cache.get('yard')).toBe(yard.current);
-    expect(loader.calls('/library/depth/yard.png')).toBe(1);
+      // The depth map is optional, so it is given much less time than the picture:
+      // the shot is served on time, without depth, instead of arriving late.
+      expect(DEPTH_TIMEOUT_MS).toBeLessThan(IMAGE_WAIT_MS);
+      expect(yard.current).toBeDefined();
+      expect(yard.current!.depth).toBeNull();
+      expect(cache.get('yard')).toBe(yard.current);
+      expect(loader.calls('/library/depth/yard.png')).toBe(1);
+      expect(warnings(warn, 'Depth map')).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('answers "not yet" when the wait runs out, and still shows the picture that arrives late', async () => {
@@ -309,5 +316,23 @@ describe('AssetCache with a capped image wait (#176)', () => {
     const yard = await cache.request('yard');
 
     expect(yard?.aspect).toBeCloseTo(4 / 3);
+  });
+
+  it('does not pile up wait timers when warmed on every frame while loading', () => {
+    fakeClock();
+    const loader = fakeLoader({ never: ['stills/'] });
+    const cache = new AssetCache(library(still('yard')), '/library/', undefined, loader.loadImage);
+
+    cache.warm('yard');
+    const baseline = vi.getTimerCount();
+    expect(baseline).toBe(1);
+
+    for (let frame = 0; frame < 120; frame++) cache.warm('yard');
+
+    expect(vi.getTimerCount()).toBe(baseline);
+    expect(loader.calls('/library/stills/yard.webp')).toBe(1);
+
+    cache.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

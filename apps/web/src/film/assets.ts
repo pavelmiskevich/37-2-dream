@@ -36,7 +36,7 @@ export const IMAGE_WAIT_MS = 15_000;
 export const IMAGE_TIMEOUT_MS = 60_000;
 
 /** A depth map is optional: one that is slower than this leaves its shot flat. */
-const DEPTH_TIMEOUT_MS = 5_000;
+export const DEPTH_TIMEOUT_MS = 5_000;
 
 /** Loads and decodes one image from the library; the seam tests replace. */
 export type ImageLoader = (url: string, signal?: AbortSignal) => Promise<HTMLImageElement>;
@@ -257,6 +257,15 @@ export class AssetCache {
   }
 
   /**
+   * Ensures `id` is loading in the background without waiting for it and
+   * without creating a wait timer (used on every frame while a shot is
+   * missing and by `keep`).
+   */
+  warm(id: string): void {
+    if (!this.ready.has(id)) void this.loading.request(id);
+  }
+
+  /**
    * Keeps `ids` loaded, warming the missing ones in the background, and releases
    * everything else; a load the window no longer wants is called back at once —
    * its request stops, its download is aborted, its textures are freed.
@@ -264,7 +273,7 @@ export class AssetCache {
   keep(ids: readonly string[]): void {
     // Warming never waits: the window is filled ahead of the cuts, and a picture
     // that arrives late is simply there when the next scene asks for it.
-    for (const id of ids) if (!this.ready.has(id)) void this.loading.request(id);
+    for (const id of ids) this.warm(id);
     for (const [id, loaded] of this.ready) {
       if (ids.includes(id)) continue;
       this.release(loaded);
