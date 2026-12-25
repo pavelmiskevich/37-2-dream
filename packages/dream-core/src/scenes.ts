@@ -7,6 +7,7 @@
  * words and sounds.
  */
 import { pickFromCatalog, type Catalog } from './catalog';
+import { deepFreeze } from './freeze';
 import type { Rng } from './rng';
 
 // ---------------------------------------------------------------------------
@@ -34,16 +35,16 @@ export type RealSource = 'cleaning' | 'bed_creak' | 'snoring' | 'microwave' | 't
  *
  * Ids only; the app owns the words.
  */
-export const MOTIF_SOURCES: Readonly<Record<DreamMotif, RealSource>> = {
+export const MOTIF_SOURCES: Readonly<Record<DreamMotif, RealSource>> = deepFreeze({
   vacuum: 'cleaning',
   swing_creak: 'bed_creak',
   ventilator: 'snoring',
   monitor: 'microwave',
   lift_voice: 'tea_offer',
-};
+});
 
 /** Every motif of the registry, in its order. */
-export const DREAM_MOTIFS = Object.keys(MOTIF_SOURCES) as readonly DreamMotif[];
+export const DREAM_MOTIFS = deepFreeze(Object.keys(MOTIF_SOURCES) as readonly DreamMotif[]);
 
 export interface MotifReveal {
   motif: DreamMotif;
@@ -67,7 +68,12 @@ export type AwakeningReason = 'tea_brought' | 'unknown' | 'malingerer' | 'overhe
 export type PlannedAwakeningReason = Extract<AwakeningReason, 'tea_brought' | 'unknown'>;
 
 /** Every awakening reason. */
-export const AWAKENING_REASONS: readonly AwakeningReason[] = ['tea_brought', 'unknown', 'malingerer', 'overheated'];
+export const AWAKENING_REASONS: readonly AwakeningReason[] = deepFreeze([
+  'tea_brought',
+  'unknown',
+  'malingerer',
+  'overheated',
+]);
 
 export interface AwakeningParams {
   /** How the dream ends. */
@@ -78,10 +84,10 @@ export interface AwakeningParams {
   reveals: MotifReveal[];
 }
 
-const AWAKENING_REASON_CATALOG: Catalog<PlannedAwakeningReason> = [
+const AWAKENING_REASON_CATALOG: Catalog<PlannedAwakeningReason> = deepFreeze([
   { id: 'tea_brought', baseWeight: 7, rarity: 0, cooldownScenes: 0 },
   { id: 'unknown', baseWeight: 1, rarity: 0, cooldownScenes: 0 },
-];
+]);
 
 /**
  * The temperature is fixed by the vision (36,9: the fever has broken). The

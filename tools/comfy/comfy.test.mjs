@@ -243,7 +243,14 @@ describe('into the library', () => {
 
   it('uses only tags of the dictionary in clip overrides', () => {
     const dictionary = readFileSync(join(REPO, 'packages/dream-core/src/film/library.ts'), 'utf8');
-    const list = (name) => new Set([...dictionary.match(new RegExp(`${name} = \\[([^\\]]*)\\]`))[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
+    const list = (name) =>
+      new Set(
+        [
+          ...dictionary
+            .match(new RegExp(`${name} = (?:(?:deepFreeze|Object\\.freeze)\\(\\s*)?\\[([^\\]]*)\\]`))[1]
+            .matchAll(/'([a-z_]+)'/g),
+        ].map((m) => m[1]),
+      );
     const allowed = { location: list('LOCATION_TAGS'), people: list('PEOPLE_TAGS'), mood: list('MOOD_TAGS'), time: list('TIME_TAGS') };
     const motifs = list('MOTIF_TAGS');
     for (const clip of clips.clips.filter((c) => c.tags)) {

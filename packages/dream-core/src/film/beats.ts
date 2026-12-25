@@ -18,12 +18,13 @@
  * exactly, with no floating-point drift.
  */
 import { weightedPick } from '../catalog';
+import { deepFreeze } from '../freeze';
 import { clamp01, lerp, round } from '../math';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
 import { DREAM_LENGTH_SECONDS, type DreamLength } from './film';
 
-export const BEAT_ROLES = [
+export const BEAT_ROLES = deepFreeze([
   'opening',
   'build',
   'anticipation',
@@ -32,7 +33,7 @@ export const BEAT_ROLES = [
   'scare',
   'recovery',
   'climax',
-] as const;
+] as const);
 export type BeatRole = (typeof BEAT_ROLES)[number];
 
 export interface Beat {
@@ -52,7 +53,7 @@ type Range = readonly [number, number];
  * scare (`release_short`) keep their drawn length; the other beats stretch or
  * shrink together so that the film hits its length exactly.
  */
-export const BEAT_MS: Readonly<Record<DreamLength, Readonly<Record<BeatRole | 'release_short', Range>>>> = {
+export const BEAT_MS: Readonly<Record<DreamLength, Readonly<Record<BeatRole | 'release_short', Range>>>> = deepFreeze({
   short: {
     opening: [4000, 7000],
     build: [4000, 7000],
@@ -75,13 +76,13 @@ export const BEAT_MS: Readonly<Record<DreamLength, Readonly<Record<BeatRole | 'r
     recovery: [3000, 6000],
     climax: [9000, 16000],
   },
-};
+});
 
 /** Scares per film (vision: "не больше одного-двух за сон"; issue #37). */
-export const SCARE_COUNT: Readonly<Record<DreamLength, { min: number; max: number }>> = {
+export const SCARE_COUNT: Readonly<Record<DreamLength, { min: number; max: number }>> = deepFreeze({
   short: { min: 0, max: 1 },
   long: { min: 1, max: 2 },
-};
+});
 
 /** Length of the film, ms. Short is exact; long follows the profile's `dreamLength`. */
 export function filmLengthMs(length: DreamLength, profile: DreamProfile): number {
@@ -111,12 +112,12 @@ interface Draft {
   elastic: boolean;
 }
 
-const WAVE_ROLES: Readonly<Record<Wave, readonly (BeatRole | 'release_short')[]>> = {
+const WAVE_ROLES: Readonly<Record<Wave, readonly (BeatRole | 'release_short')[]>> = deepFreeze({
   false: ['build', 'false_alarm', 'release'],
   scare: ['build', 'anticipation', 'false_alarm', 'release_short', 'scare', 'recovery'],
-};
+});
 
-const FIXED: readonly (BeatRole | 'release_short')[] = ['false_alarm', 'scare', 'release_short'];
+const FIXED: readonly (BeatRole | 'release_short')[] = deepFreeze(['false_alarm', 'scare', 'release_short']);
 
 const mean = ([a, b]: Range): number => (a + b) / 2;
 

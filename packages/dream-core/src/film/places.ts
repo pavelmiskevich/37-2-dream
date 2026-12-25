@@ -5,13 +5,14 @@
  * dream is likelier to be in the hospital, a Soviet one in the yard — and
  * the seed decides the rest.
  */
+import { deepFreeze } from '../freeze';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
 import { castFrames, profileWeight } from './cast';
 import type { DreamLength } from './film';
 import { LOCATION_TAGS, type LibraryAsset, type LocationTag } from './library';
 
-export const DREAM_PLACES = {
+export const DREAM_PLACES = deepFreeze({
   /** How many locations a dream keeps to, inclusive range. */
   count: { short: [4, 5], long: [5, 6] },
   /** Fewest frames its locations must have between them; more locations are taken until they do. */
@@ -19,7 +20,7 @@ export const DREAM_PLACES = {
 } as const satisfies {
   count: Record<DreamLength, readonly [number, number]>;
   minFrames: Record<DreamLength, number>;
-};
+});
 
 /**
  * The locations of one dream, in `LOCATION_TAGS` order; `undefined` when the
