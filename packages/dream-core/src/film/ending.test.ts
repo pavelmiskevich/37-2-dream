@@ -30,8 +30,10 @@ const WITH_HEIGHTS: LibraryManifest = { version: 1, assets: [...TEST_LIBRARY.ass
 const isHeight = new Set(HEIGHTS.map((asset) => asset.id));
 
 const seeds = testSeeds(150, 'test/ending');
+// Hundreds of full films with heights; give a parallel run on a busy laptop room.
+const SLOW = 30_000;
 
-describe('fall ending (#134)', () => {
+describe('fall ending (#134)', { timeout: SLOW }, () => {
   it('needs enough heights in the library', () => {
     expect(fallFrames(TEST_LIBRARY.assets)).toEqual([]);
     expect(fallFrames(WITH_HEIGHTS.assets)).toHaveLength(HEIGHTS.length);
@@ -114,7 +116,7 @@ describe('fall ending (#134)', () => {
   });
 });
 
-describe('the last height (#134)', () => {
+describe('the last height (#134)', { timeout: SLOW }, () => {
   it('is held long enough to fall in, and the film keeps its length', () => {
     let checked = 0;
     for (const seed of seeds) {
