@@ -41,6 +41,9 @@ export const DEPTH_TIMEOUT_MS = 5_000;
 /** Loads and decodes one image from the library; the seam tests replace. */
 export type ImageLoader = (url: string, signal?: AbortSignal) => Promise<HTMLImageElement>;
 
+/** Loads one video clip from the library until its first frame is ready; the seam tests replace. */
+export type VideoLoader = (url: string, signal?: AbortSignal) => Promise<HTMLVideoElement>;
+
 function abortReason(signal: AbortSignal, message: string): unknown {
   return signal.reason ?? new Error(message);
 }
@@ -174,7 +177,9 @@ function imageTexture(image: HTMLImageElement): THREE.Texture {
   return texture;
 }
 
-async function loadVideo(url: string): Promise<HTMLVideoElement> {
+export async function loadVideo(url: string, signal?: AbortSignal): Promise<HTMLVideoElement> {
+  if (signal?.aborted) throw abortReason(signal, `Clip load aborted: ${url}`);
+
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -183,21 +188,34 @@ async function loadVideo(url: string): Promise<HTMLVideoElement> {
   video.preload = 'auto';
   video.src = url;
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => done(new Error(`Clip timed out: ${url}`)), CLIP_TIMEOUT_MS);
-    const done = (error?: Error) => {
+    let settled = false;
+    const cleanup = () => {
       clearTimeout(timer);
       video.removeEventListener('loadeddata', ok);
       video.removeEventListener('error', fail);
-      if (error) {
-        // A clip that failed stops loading too: no element is left fetching in the background.
-        unloadVideo(video);
-        reject(error);
-      } else resolve();
+      signal?.removeEventListener('abort', onAbort);
     };
-    const ok = () => done();
-    const fail = () => done(new Error(`Clip failed to load: ${url}`));
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) done();
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const failWith = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      // A clip that failed or was aborted stops loading too: no element is left fetching in the background.
+      unloadVideo(video);
+      reject(error);
+    };
+    const ok = () => succeed();
+    const fail = () => failWith(new Error(`Clip failed to load: ${url}`));
+    const onAbort = () => failWith(abortReason(signal!, `Clip load aborted: ${url}`));
+    const timer = setTimeout(() => failWith(new Error(`Clip timed out: ${url}`)), CLIP_TIMEOUT_MS);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) succeed();
     else {
+      signal?.addEventListener('abort', onAbort, { once: true });
       video.addEventListener('loadeddata', ok);
       video.addEventListener('error', fail);
       video.load();
@@ -223,6 +241,7 @@ export class AssetCache {
     private readonly root: string,
     private readonly prepare: (texture: THREE.Texture) => void = () => {},
     private readonly imageLoader: ImageLoader = loadImage,
+    private readonly videoLoader: VideoLoader = loadVideo,
   ) {
     this.index = assetIndex(manifest);
     this.loading = new RetryingLoads((id) => this.load(id), {
@@ -250,6 +269,7 @@ export class AssetCache {
    * it lands.
    */
   async request(id: string): Promise<LoadedAsset | null> {
+    if (this.disposed) return null;
     const cached = this.ready.get(id);
     if (cached) return cached;
     const outcome = await raceWithWait(this.loading.request(id), IMAGE_WAIT_MS);
@@ -262,7 +282,8 @@ export class AssetCache {
    * missing and by `keep`).
    */
   warm(id: string): void {
-    if (!this.ready.has(id)) void this.loading.request(id);
+    if (this.disposed || this.ready.has(id)) return;
+    void this.loading.request(id);
   }
 
   /**
@@ -271,6 +292,7 @@ export class AssetCache {
    * its request stops, its download is aborted, its textures are freed.
    */
   keep(ids: readonly string[]): void {
+    if (this.disposed) return;
     // Warming never waits: the window is filled ahead of the cuts, and a picture
     // that arrives late is simply there when the next scene asks for it.
     for (const id of ids) this.warm(id);
@@ -296,6 +318,7 @@ export class AssetCache {
   }
 
   private async load(id: string): Promise<LoadedAsset> {
+    if (this.disposed) throw new ReleasedWhileLoading(id);
     const asset = this.index.get(id);
     if (!asset) throw new Error(`No asset "${id}" in the library`);
 
@@ -305,7 +328,11 @@ export class AssetCache {
     try {
       let loaded: LoadedAsset;
       if (asset.kind === 'clip') {
-        const video = await loadVideo(assetUrl(this.root, asset.file));
+        const video = await this.videoLoader(assetUrl(this.root, asset.file), controller.signal);
+        if (this.isStale(id, controller)) {
+          unloadVideo(video);
+          throw new ReleasedWhileLoading(id);
+        }
         const texture = new THREE.VideoTexture(video);
         texture.minFilter = THREE.LinearFilter;
         texture.magFilter = THREE.LinearFilter;
@@ -337,6 +364,9 @@ export class AssetCache {
           controller.abort(error instanceof ReleasedWhileLoading ? error : new ReleasedWhileLoading(id));
           throw error;
         });
+        if (this.isStale(id, controller)) {
+          throw new ReleasedWhileLoading(id);
+        }
         const texture = imageTexture(image);
         const depth = depthImage ? imageTexture(depthImage) : null;
         // A decoded image that reports no size still has the size the manifest promised.
@@ -345,21 +375,40 @@ export class AssetCache {
         loaded = { asset, texture, depth, video: null, aspect };
       }
 
-      if (this.disposed || this.active.get(id) !== controller || !this.loading.has(id)) {
+      if (this.isStale(id, controller)) {
         this.release(loaded);
         throw new ReleasedWhileLoading(id);
       }
-      this.prepare(loaded.texture);
-      if (loaded.depth) this.prepare(loaded.depth);
+      try {
+        this.prepare(loaded.texture);
+        if (loaded.depth) this.prepare(loaded.depth);
+      } catch (error) {
+        this.release(loaded);
+        throw error;
+      }
+      const previous = this.ready.get(id);
+      if (previous && previous !== loaded) this.release(previous);
       this.ready.set(id, loaded);
       return loaded;
+    } catch (error: unknown) {
+      if (this.isStale(id, controller)) {
+        throw error instanceof ReleasedWhileLoading ? error : new ReleasedWhileLoading(id);
+      }
+      throw error;
     } finally {
       if (this.active.get(id) === controller) this.active.delete(id);
     }
   }
 
+  private isStale(id: string, controller: AbortController): boolean {
+    return this.disposed || this.active.get(id) !== controller || !this.loading.has(id);
+  }
+
   private cancel(id: string): void {
-    this.active.get(id)?.abort(new ReleasedWhileLoading(id));
+    const controller = this.active.get(id);
+    if (!controller) return;
+    this.active.delete(id);
+    controller.abort(new ReleasedWhileLoading(id));
   }
 
   private release(loaded: LoadedAsset): void {
