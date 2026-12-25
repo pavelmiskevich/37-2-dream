@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Depth maps for the stills of the dream library (#36, D-028).
 //
-//   node depth.mjs [--library <dir>] [--force] [--only <id>] [--threads 2]
-//                  [--rest 15] [--pause-at 80] [--resume-at 70] [--no-thermal-guard]
+//   node depth.mjs [--library <dir>] [--force --only <id>] [--threads 2]
+//                  [--rest 15] [--pause-at 80] [--resume-at 70] [--abort-at 90]
+//                  [--poll-interval 2] [--lock <path>] [--no-thermal-guard]
 //
 // For every still of `library.json` without a valid depth map: runs Depth
 // Anything V2 Small on the CPU, writes `depth/<name>.png` (8-bit greyscale,
@@ -15,7 +16,16 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
 import { encodeGreyPng, readPngHeader } from './png.mjs';
-import { readTemperature, waitUntilCool } from './thermal.mjs';
+import {
+  DEFAULT_LOCK,
+  EXIT_REFUSED,
+  EXIT_THERMAL_ABORT,
+  LockHeldError,
+  ThermalAbortError,
+  acquireLock,
+  restWithThermalGuard,
+  runProtected,
+} from './thermal.mjs';
 
 /** ONNX weights of depth-anything/Depth-Anything-V2-Small for transformers.js. */
 export const MODEL_ID = 'onnx-community/depth-anything-v2-small';
@@ -26,8 +36,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_LIBRARY = path.resolve(HERE, '../../apps/web/public/library');
 const MANIFEST_NAME = 'library.json';
 
-function parseCli() {
+export function parseCli(argv = process.argv.slice(2)) {
   const { values } = parseArgs({
+    args: argv,
     options: {
       library: { type: 'string', default: DEFAULT_LIBRARY },
       force: { type: 'boolean', default: false },
@@ -36,6 +47,9 @@ function parseCli() {
       rest: { type: 'string', default: '15' },
       'pause-at': { type: 'string', default: '80' },
       'resume-at': { type: 'string', default: '70' },
+      'abort-at': { type: 'string', default: '90' },
+      'poll-interval': { type: 'string', default: '2' },
+      lock: { type: 'string', default: DEFAULT_LOCK },
       'no-thermal-guard': { type: 'boolean', default: false },
       revision: { type: 'string', default: MODEL_REVISION },
     },
@@ -53,10 +67,18 @@ function parseCli() {
     rest: number('rest', 0),
     pauseAt: number('pause-at', 1),
     resumeAt: number('resume-at', 1),
+    abortAt: number('abort-at', 1),
+    pollInterval: number('poll-interval', 0),
+    lock: path.resolve(values.lock),
     thermalGuard: !values['no-thermal-guard'],
     revision: values.revision,
   };
   if (options.resumeAt >= options.pauseAt) throw new Error('--resume-at must be below --pause-at');
+  if (options.pauseAt > options.abortAt) throw new Error('--pause-at must not exceed --abort-at');
+  if (options.pollInterval <= 0) throw new Error('--poll-interval must be > 0');
+  if (options.force && options.only.size === 0) {
+    throw new Error('--force overwrites existing depth maps and requires --only <id>');
+  }
   return options;
 }
 
@@ -87,71 +109,110 @@ async function main() {
   console.log(`${stills.length} stills in ${manifestPath}, ${todo.length} need a depth map`);
   if (todo.length === 0) return;
 
+  if (options.force) {
+    const existing = todo.filter((asset) => hasValidDepth(options.library, asset));
+    if (existing.length > 0) {
+      console.log(`Overwriting ${existing.length} existing depth map(s): ${existing.map((a) => a.id).join(', ')}`);
+    }
+  }
+
   // Be a quiet neighbour: other work runs on the same laptop.
   try {
     os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
   } catch {
     // Not fatal: the thread limit still holds.
   }
-  const guard = async () => {
-    if (!options.thermalGuard) return (await readTemperature()) ?? Number.NaN;
-    return waitUntilCool({ pauseAt: options.pauseAt, resumeAt: options.resumeAt });
+
+  const guardOptions = {
+    thermalGuard: options.thermalGuard,
+    pauseAt: options.pauseAt,
+    resumeAt: options.resumeAt,
+    abortAt: options.abortAt,
+    pollSeconds: options.pollInterval,
   };
-  await guard();
 
-  // Loaded only now, so `--help`-like failures and no-op runs never touch the model.
-  const { env, pipeline, RawImage } = await import('@huggingface/transformers');
-  env.cacheDir = path.join(HERE, '.cache');
-  const estimator = await pipeline('depth-estimation', MODEL_ID, {
-    revision: options.revision,
-    device: 'cpu',
-    dtype: 'fp32',
-    session_options: { intraOpNumThreads: options.threads, interOpNumThreads: 1 },
-  });
-  console.log(`Model ${MODEL_ID}@${options.revision} (${MODEL_LICENSE}), CPU, ${options.threads} threads`);
+  const lock = acquireLock(options.lock, { tool: 'depth' });
+  try {
+    // Loaded only now, so `--help`-like failures and no-op runs never touch the model.
+    const { result: estimator } = await runProtected(guardOptions, async (watchdog) => {
+      const { env, pipeline } = await import('@huggingface/transformers');
+      watchdog.check();
+      env.cacheDir = path.join(HERE, '.cache');
+      const loaded = await pipeline('depth-estimation', MODEL_ID, {
+        revision: options.revision,
+        device: 'cpu',
+        dtype: 'fp32',
+        session_options: { intraOpNumThreads: options.threads, interOpNumThreads: 1 },
+      });
+      watchdog.check();
+      return loaded;
+    });
+    const { RawImage } = await import('@huggingface/transformers');
+    console.log(`Model ${MODEL_ID}@${options.revision} (${MODEL_LICENSE}), CPU, ${options.threads} threads`);
 
-  mkdirSync(path.join(options.library, 'depth'), { recursive: true });
-  let peak = Number.NEGATIVE_INFINITY;
-  const started = performance.now();
-  for (const [index, asset] of todo.entries()) {
-    if (index > 0 && options.rest > 0) await sleep(options.rest * 1000);
-    const before = await guard();
-    const frameStarted = performance.now();
+    mkdirSync(path.join(options.library, 'depth'), { recursive: true });
+    let peak = Number.NEGATIVE_INFINITY;
+    const started = performance.now();
+    for (const [index, asset] of todo.entries()) {
+      if (index > 0 && options.rest > 0) {
+        if (options.thermalGuard) {
+          await restWithThermalGuard({
+            seconds: options.rest,
+            abortAt: options.abortAt,
+            pollSeconds: options.pollInterval,
+          });
+        } else {
+          await sleep(options.rest * 1000);
+        }
+      }
+      const frameStarted = performance.now();
+      const size = depthSize(asset);
+      const { result: small, before, after, peak: framePeak } = await runProtected(guardOptions, async (watchdog) => {
+        const image = await RawImage.read(path.join(options.library, asset.file));
+        if (image.width !== asset.width || image.height !== asset.height) {
+          throw new Error(`${asset.id}: the file is ${image.width}x${image.height}, the manifest says ${asset.width}x${asset.height}`);
+        }
+        watchdog.check();
+        // `depth` is the prediction resized to the frame and normalised to 0…255.
+        const { depth } = await estimator(image);
+        watchdog.check();
+        const resized = await depth.resize(size.width, size.height);
+        if (resized.channels !== 1) throw new Error(`${asset.id}: expected a one-channel depth map, got ${resized.channels}`);
+        return resized;
+      });
 
-    const image = await RawImage.read(path.join(options.library, asset.file));
-    if (image.width !== asset.width || image.height !== asset.height) {
-      throw new Error(`${asset.id}: the file is ${image.width}x${image.height}, the manifest says ${asset.width}x${asset.height}`);
+      const relative = depthPath(asset);
+      writeAtomic(
+        path.join(options.library, relative),
+        encodeGreyPng(small.data, size.width, size.height, {
+          Software: '37.2 Dream tools/depth',
+          Source: asset.file,
+          Model: `${MODEL_ID}@${options.revision}`,
+          License: MODEL_LICENSE,
+        }),
+      );
+      // Re-read: the manifest may have changed while the model was running.
+      writeAtomic(manifestPath, setDepthInText(readFileSync(manifestPath, 'utf8'), asset.file, relative));
+
+      if (Number.isFinite(framePeak)) peak = Math.max(peak, framePeak);
+      const seconds = (performance.now() - frameStarted) / 1000;
+      const temps = Number.isFinite(before) && Number.isFinite(after)
+        ? `${before.toFixed(1)} → ${after.toFixed(1)} °C (peak ${framePeak.toFixed(1)} °C)`
+        : 'temperature unknown';
+      console.log(`[${index + 1}/${todo.length}] ${asset.id} → ${relative} ${size.width}x${size.height}, ${seconds.toFixed(1)} s, ${temps}`);
     }
-    // `depth` is the prediction resized to the frame and normalised to 0…255.
-    const { depth } = await estimator(image);
-    const size = depthSize(asset);
-    const small = await depth.resize(size.width, size.height);
-    if (small.channels !== 1) throw new Error(`${asset.id}: expected a one-channel depth map, got ${small.channels}`);
-    const relative = depthPath(asset);
-    writeAtomic(
-      path.join(options.library, relative),
-      encodeGreyPng(small.data, size.width, size.height, {
-        Software: '37.2 Dream tools/depth',
-        Source: asset.file,
-        Model: `${MODEL_ID}@${options.revision}`,
-        License: MODEL_LICENSE,
-      }),
-    );
-    // Re-read: the manifest may have changed while the model was running.
-    writeAtomic(manifestPath, setDepthInText(readFileSync(manifestPath, 'utf8'), asset.file, relative));
-
-    const after = (await readTemperature()) ?? Number.NaN;
-    peak = Math.max(peak, before, after);
-    const seconds = (performance.now() - frameStarted) / 1000;
-    console.log(
-      `[${index + 1}/${todo.length}] ${asset.id} → ${relative} ${size.width}x${size.height}, ${seconds.toFixed(1)} s, ${before.toFixed(1)} → ${after.toFixed(1)} °C`,
-    );
+    const total = (performance.now() - started) / 1000;
+    console.log(`Done: ${todo.length} depth maps in ${total.toFixed(0)} s, peak ${Number.isFinite(peak) ? `${peak.toFixed(1)} °C` : 'unknown'}`);
+  } finally {
+    lock.release();
   }
-  const total = (performance.now() - started) / 1000;
-  console.log(`Done: ${todo.length} depth maps in ${total.toFixed(0)} s, peak ${Number.isFinite(peak) ? `${peak.toFixed(1)} °C` : 'unknown'}`);
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    if (error instanceof LockHeldError) process.exitCode = EXIT_REFUSED;
+    else if (error instanceof ThermalAbortError) process.exitCode = EXIT_THERMAL_ABORT;
+    else process.exitCode = 1;
+  });
+}

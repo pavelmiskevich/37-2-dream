@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import csv
+import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -181,6 +185,65 @@ class LimitsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             thermal.limits_from_args(args)
 
+    def test_laptop_profile_forbids_raising_thresholds(self) -> None:
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        thermal.add_guard_arguments(parser)
+
+        args = parser.parse_args(["--profile", "laptop", "--pause-at", "95", "--abort-at", "99"])
+        with self.assertRaises(ValueError):
+            thermal.limits_from_args(args)
+
+        for flag, value in (
+            ("--pause-at", "86"),
+            ("--resume-at", "71"),
+            ("--abort-at", "91"),
+            ("--encode-pause-at", "76"),
+            ("--encode-resume-at", "66"),
+        ):
+            with self.subTest(flag=flag, value=value):
+                args = parser.parse_args(["--profile", "laptop", flag, value])
+                with self.assertRaises(ValueError):
+                    thermal.limits_from_args(args)
+
+        with self.assertRaises(ValueError):
+            ThermalLimits(pause_at=86).validate(profile="laptop")
+
+        # Lowering thresholds on laptop is still allowed.
+        args = parser.parse_args(
+            [
+                "--profile",
+                "laptop",
+                "--pause-at",
+                "80",
+                "--resume-at",
+                "65",
+                "--abort-at",
+                "85",
+                "--encode-pause-at",
+                "70",
+                "--encode-resume-at",
+                "60",
+            ]
+        )
+        limits = thermal.limits_from_args(args)
+        self.assertEqual(
+            (
+                limits.pause_at,
+                limits.resume_at,
+                limits.abort_at,
+                limits.encode_pause_at,
+                limits.encode_resume_at,
+            ),
+            (80.0, 65.0, 85.0, 70.0, 60.0),
+        )
+
+        # Desktop keeps its own validation without the laptop ceiling.
+        args = parser.parse_args(["--profile", "desktop", "--pause-at", "82", "--abort-at", "85"])
+        limits = thermal.limits_from_args(args)
+        self.assertEqual((limits.pause_at, limits.abort_at), (82.0, 85.0))
+
 
 class StartTest(unittest.TestCase):
     def test_refuses_on_battery(self) -> None:
@@ -332,6 +395,98 @@ class DutyCycleTest(unittest.TestCase):
         with self.assertRaises(ThermalAbort):
             guard.run("b", frame_taking(clock, 1))
 
+    def test_power_lost_during_rest_aborts_early(self) -> None:
+        state = {"power": POWER_AC}
+        clock = FakeClock()
+        sensor = ScriptedSensor([60.0], clock=clock)
+        log = ThermalLog(None, echo=None)
+        guard = ThermalGuard(
+            sensor,
+            ThermalLimits(duty=1.0, poll_interval=2.0),
+            log,
+            clock=clock,
+            sleep=lambda s: (clock.sleep(s), state.__setitem__("power", POWER_BATTERY))[0],
+            power=lambda: state["power"],
+            watchdog_factory=NullWatchdog,
+        )
+        with self.assertRaises(ThermalAbort):
+            guard.run("a", frame_taking(clock, 10.0))
+        self.assertLess(clock.now, 20.0)
+        self.assertEqual(events(log)[-1], "abort")
+
+    def test_power_lost_during_batch_break_aborts_early(self) -> None:
+        state = {"power": POWER_AC}
+        clock = FakeClock()
+        sensor = ScriptedSensor([60.0], clock=clock)
+        log = ThermalLog(None, echo=None)
+
+        def sleep_and_unplug(seconds: float) -> None:
+            clock.sleep(seconds)
+            if "batch_break" in events(log):
+                state["power"] = POWER_BATTERY
+
+        guard = ThermalGuard(
+            sensor,
+            ThermalLimits(batch_size=1, batch_break=600.0, duty=0.0, poll_interval=2.0),
+            log,
+            clock=clock,
+            sleep=sleep_and_unplug,
+            power=lambda: state["power"],
+            watchdog_factory=NullWatchdog,
+        )
+        guard.run("f0", frame_taking(clock, 1.0))
+        with self.assertRaises(ThermalAbort):
+            guard.run("f1", frame_taking(clock, 1.0))
+        self.assertLess(clock.now, 600.0)
+        self.assertEqual(events(log)[-1], "abort")
+
+    def test_power_lost_during_pause_aborts(self) -> None:
+        state = {"power": POWER_AC}
+        clock = FakeClock()
+        sensor = ScriptedSensor([60.0, 86.0, 84.0], clock=clock)
+        log = ThermalLog(None, echo=None)
+
+        def sleep_and_unplug(seconds: float) -> None:
+            clock.sleep(seconds)
+            state["power"] = POWER_BATTERY
+
+        guard = ThermalGuard(
+            sensor,
+            ThermalLimits(poll_interval=2.0),
+            log,
+            clock=clock,
+            sleep=sleep_and_unplug,
+            power=lambda: state["power"],
+            watchdog_factory=NullWatchdog,
+        )
+        guard.start()
+        with self.assertRaises(ThermalAbort):
+            guard.wait_until_cool()
+        self.assertEqual(events(log)[-1], "abort")
+
+    def test_guard_run_aborts_when_real_watchdog_sees_power_loss(self) -> None:
+        state = {"power": POWER_AC}
+        log = ThermalLog(None, echo=None)
+        guard = ThermalGuard(
+            ScriptedSensor([60.0]),
+            ThermalLimits(poll_interval=0.01, duty=0.0, kill_grace=1.0),
+            log,
+            power=lambda: state["power"],
+        )
+
+        def generate(watchdog: Watchdog) -> str:
+            state["power"] = POWER_BATTERY
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                watchdog.check()
+                time.sleep(0.01)
+            return "image"
+
+        with self.assertRaises(ThermalAbort):
+            guard.run("f0", generate)
+        self.assertEqual(events(log)[-1], "abort")
+        self.assertIn("power lost", log.rows[-1]["note"])
+
 
 class BatchTest(unittest.TestCase):
     def test_break_after_each_batch(self) -> None:
@@ -423,6 +578,48 @@ class WatchdogTest(unittest.TestCase):
         self.assertFalse(wd.tripped)
         self.assertEqual(wd.peak, 77.0)
 
+    def test_trips_and_kills_on_battery_power(self) -> None:
+        killed = threading.Event()
+        limits = ThermalLimits(poll_interval=0.01, kill_grace=0.05)
+        wd = Watchdog(
+            ScriptedSensor([60.0]),
+            limits,
+            kill=lambda reason: killed.set(),
+            power=lambda: POWER_BATTERY,
+        ).start()
+        self.assertTrue(killed.wait(2.0))
+        self.assertTrue(wd.tripped)
+        with self.assertRaises(ThermalAbort):
+            wd.check()
+        self.assertIn("power lost", wd.reason or "")
+        wd.stop()
+
+    def test_trips_on_unknown_power_when_ac_required(self) -> None:
+        limits = ThermalLimits(poll_interval=0.01, kill_grace=0.5, require_ac=True)
+        wd = Watchdog(
+            ScriptedSensor([60.0]),
+            limits,
+            kill=lambda r: None,
+            power=lambda: POWER_UNKNOWN,
+        ).start()
+        deadline = time.monotonic() + 2.0
+        while not wd.tripped and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(wd.tripped)
+        wd.stop()
+
+    def test_no_power_trip_when_desktop_allows_no_battery(self) -> None:
+        limits = ThermalLimits(poll_interval=0.01, require_ac=False)
+        wd = Watchdog(
+            ScriptedSensor([60.0]),
+            limits,
+            kill=lambda r: None,
+            power=lambda: POWER_NO_BATTERY,
+        ).start()
+        time.sleep(0.08)
+        wd.stop()
+        self.assertFalse(wd.tripped)
+
 
 class SensorParsingTest(unittest.TestCase):
     TYPEPERF = (
@@ -468,6 +665,74 @@ class LockAndLogTest(unittest.TestCase):
                     FileLock(path).acquire()
             with FileLock(path):
                 pass  # released, can be taken again
+
+    def test_stale_lock_from_crashed_process_is_reclaimed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            gen_dir = str(Path(__file__).resolve().parents[1])
+            script = (
+                f"import os, sys; sys.path.insert(0, {gen_dir!r}); "
+                f"from pathlib import Path; import thermal; "
+                f"thermal.FileLock(Path({str(path)!r})).acquire(); "
+                f"os._exit(3)"
+            )
+            proc = subprocess.run([sys.executable, "-c", script], check=False)
+            self.assertEqual(proc.returncode, 3)
+            self.assertTrue(path.exists())
+            with FileLock(path):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(data["pid"], os.getpid())
+            self.assertFalse(path.exists())
+
+    def test_empty_legacy_lock_file_is_reclaimed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            path.write_text("", encoding="utf-8")
+            old = time.time() - 10
+            os.utime(path, (old, old))
+            with FileLock(path):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(data["pid"], os.getpid())
+
+    def test_lock_shared_with_node_depth_tool(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        depth_thermal = Path(__file__).resolve().parents[2] / "depth" / "thermal.mjs"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            script = (
+                "import { acquireLock } from " + json.dumps(depth_thermal.as_uri()) + ";\n"
+                "const lock = acquireLock(" + json.dumps(str(path)) + ", { tool: 'depth' });\n"
+                "process.stdout.write('LOCKED\\n');\n"
+                "process.stdin.resume();\n"
+                "process.stdin.on('data', () => { lock.release(); process.exit(0); });\n"
+            )
+            proc = subprocess.Popen(
+                [node, "--input-type=module", "-e", script],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                assert proc.stdout is not None
+                assert proc.stdin is not None
+                self.assertEqual(proc.stdout.readline().strip(), "LOCKED")
+                with self.assertRaises(GuardRefused):
+                    FileLock(path).acquire()
+                proc.stdin.write("release\n")
+                proc.stdin.flush()
+                self.assertEqual(proc.wait(timeout=5), 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                    if pipe is not None:
+                        pipe.close()
+            with FileLock(path):
+                pass
 
     def test_csv_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
