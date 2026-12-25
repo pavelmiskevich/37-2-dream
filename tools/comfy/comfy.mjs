@@ -42,7 +42,7 @@ import {
   withVariants,
   writeJsonAtomic,
 } from './jobs.mjs';
-import { addCatalogVariant, clipAsset, convertClip, convertStill, setCatalogSeed, stillAsset, upsertAsset } from './library.mjs';
+import { clipAsset, convertClip, convertStill, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, readWorkflow } from './workflows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -355,9 +355,7 @@ function importResults(opts) {
       if (!scene) throw new Error(`No still "${job.id}" in the catalog`);
       const size = convertStill(source, join(opts.library, 'stills', `${id}.webp`));
       manifest = upsertAsset(manifest, stillAsset({ ...job, id }, scene, size));
-      const own = id === job.id ? scene : catalog.scenes.find((s) => s.id === id);
-      if (!own) catalogText = addCatalogVariant(catalogText, job.id, id, job.seed);
-      else if (own.seed !== job.seed) catalogText = setCatalogSeed(catalogText, id, job.seed);
+      catalogText = updateStillCatalog(catalogText, catalog, { baseId: job.id, id, seed: job.seed });
       stills.push(id);
     } else {
       const still = manifest.assets.find((a) => a.id === job.from);
