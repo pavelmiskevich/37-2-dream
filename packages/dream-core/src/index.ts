@@ -6,18 +6,9 @@ export { ENGINE_VERSION } from './version';
 
 export { SEED_ENTROPY_BYTES, isDreamSeed, normalizeSeed, parseSeed, seedFromEntropy, type DreamSeed } from './seed';
 
-export { createSeededRng, hashString, rngFromState, type Rng, type RngState } from './rng';
+export { createSeededRng, hashString, type Rng, type RngState } from './rng';
 
-export {
-  eventRng,
-  eventSeed,
-  profileRng,
-  profileSeed,
-  sceneRng,
-  sceneSeed,
-  streamKey,
-  type StreamSegment,
-} from './streams';
+export { profileRng, profileSeed, streamKey, type StreamSegment } from './streams';
 
 export {
   DREAM_LENGTH_MINUTES,
@@ -33,7 +24,6 @@ export {
   itemWeight,
   pickFromCatalog,
   weightedPick,
-  weightedSample,
   type Catalog,
   type CatalogId,
   type CatalogItem,
@@ -51,7 +41,7 @@ export {
   type MotifReveal,
   type PlannedAwakeningReason,
   type RealSource,
-} from './scenes';
+} from './awakening';
 
 export {
   MIN_PROFILE_DISTANCE,

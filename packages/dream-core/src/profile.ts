@@ -1,7 +1,7 @@
 /**
  * Dream profile (spec §4): the dream's "character", drawn once per seed before
- * any scene. Scene generators read it to bias both what appears and how it
- * behaves.
+ * the film edit (`generateFilm`). Film planners read it to bias what appears,
+ * how it sounds and how often scares occur.
  */
 import { round } from './math';
 import type { Rng } from './rng';
@@ -9,7 +9,11 @@ import type { Rng } from './rng';
 /** The temperature the hero falls asleep with. It is the premise, not a variable. */
 export const DREAM_TEMPERATURE = 37.2;
 
-/** Bounds of `DreamProfile.dreamLength`, in minutes (the first slice is a ~3-minute dream). */
+/**
+ * Bounds of `DreamProfile.dreamLength`, in minutes (legacy of v1.2, kept for
+ * determinism): `filmLengthMs` in `film/beats.ts` maps it linearly onto the
+ * 120–180 s range of `long` films, and `profileDistance` compares it.
+ */
 export const DREAM_LENGTH_MINUTES = { min: 2.5, max: 3.5 } as const;
 
 export interface DreamProfile {
@@ -27,9 +31,15 @@ export interface DreamProfile {
   domesticIntensity: number;
   /** 0..1: gravity changes, falls, viscosity. */
   physicsInstability: number;
-  /** 0..1: reserved for scares (not in the first slice), drawn so the profile stays complete. */
+  /** 0..1: biases how many scares the film gets (`scareCount` in `film/beats.ts`). */
   jumpscareIntensity: number;
-  /** Nominal length of the whole dream, minutes. Scene durations add up to it. */
+  /**
+   * Nominal length carried over from v1.2, minutes (`DREAM_LENGTH_MINUTES`).
+   * Shot durations add up to `film.duration` (`DREAM_LENGTH_SECONDS` in
+   * `film/film.ts`), not to `dreamLength`. Unused for `short` films (exact
+   * 37 s); for `long` films `filmLengthMs` in `film/beats.ts` maps it linearly
+   * onto 120–180 s. Also participates in `profileDistance`.
+   */
   dreamLength: number;
 }
 

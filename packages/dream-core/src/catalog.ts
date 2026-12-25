@@ -5,8 +5,8 @@
  *
  *   baseWeight × (1 − rarity) × bias(item)      — or 0 while on cooldown.
  *
- * Cooldown is counted in scenes of the same dream only: history of previous
- * dreams never reaches the generator (D-004).
+ * Cooldown is counted in shots of the same dream only (D-023): history of
+ * previous dreams never reaches the generator (D-004).
  */
 import type { Rng } from './rng';
 
@@ -19,37 +19,37 @@ export interface CatalogItem<Id extends CatalogId = string> {
   /** 0..1: 0 is common; the effective weight is scaled by `1 − rarity`. */
   readonly rarity: number;
   /**
-   * Number of following scenes in which the item cannot be picked again after
-   * being used. 0 means no cooldown (it can repeat even within one scene).
+   * Number of following shots in which the item cannot be picked again after
+   * being used. 0 means no cooldown.
    */
-  readonly cooldownScenes: number;
+  readonly cooldownShots: number;
 }
 
 export type Catalog<Id extends CatalogId = string> = readonly CatalogItem<Id>[];
 
 export interface PickContext<Id extends CatalogId> {
-  /** Index of the scene the pick happens in. */
-  readonly sceneIndex: number;
-  /** Scene index where each item was last used in this dream. */
+  /** Index of the shot the pick happens in. */
+  readonly shotIndex: number;
+  /** Shot index where each item was last used in this dream. */
   readonly lastUsed?: ReadonlyMap<Id, number>;
   /** Extra multiplier, usually derived from the dream profile; must be >= 0. */
   readonly bias?: (item: CatalogItem<Id>) => number;
 }
 
-/** True while `item` may not be picked in `sceneIndex`. */
+/** True while `item` may not be picked in `shotIndex`. */
 export function isOnCooldown<Id extends CatalogId>(
   item: CatalogItem<Id>,
-  sceneIndex: number,
+  shotIndex: number,
   lastUsed?: ReadonlyMap<Id, number>,
 ): boolean {
-  if (item.cooldownScenes <= 0) return false;
+  if (item.cooldownShots <= 0) return false;
   const last = lastUsed?.get(item.id);
-  return last !== undefined && sceneIndex - last <= item.cooldownScenes;
+  return last !== undefined && shotIndex - last <= item.cooldownShots;
 }
 
 /** Effective weight of `item` in the given context (0 = cannot be picked). */
 export function itemWeight<Id extends CatalogId>(item: CatalogItem<Id>, context: PickContext<Id>): number {
-  if (isOnCooldown(item, context.sceneIndex, context.lastUsed)) return 0;
+  if (isOnCooldown(item, context.shotIndex, context.lastUsed)) return 0;
   const bias = context.bias ? context.bias(item) : 1;
   return item.baseWeight * (1 - item.rarity) * bias;
 }
@@ -82,26 +82,6 @@ export function weightedPick<T>(items: readonly T[], weightOf: (item: T) => numb
   }
   // Only reachable through floating-point rounding of the cumulative sum.
   return items[lastPickable] as T;
-}
-
-/**
- * Picks up to `count` distinct items, each draw weighted like `weightedPick`
- * among the items not drawn yet. Stops early when nothing pickable is left.
- */
-export function weightedSample<T>(
-  items: readonly T[],
-  count: number,
-  weightOf: (item: T) => number,
-  rng: Rng,
-): T[] {
-  const pool = [...items];
-  const picked: T[] = [];
-  while (picked.length < count && pool.some((item) => weightOf(item) > 0)) {
-    const item = weightedPick(pool, weightOf, rng);
-    picked.push(item);
-    pool.splice(pool.indexOf(item), 1);
-  }
-  return picked;
 }
 
 /**

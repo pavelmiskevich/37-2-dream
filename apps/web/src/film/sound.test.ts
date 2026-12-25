@@ -1,6 +1,6 @@
 import type { SoundCue } from '@dream/core';
 import { describe, expect, it } from 'vitest';
-import { BREATH_RATE, CREAK_PERIOD, cueEvents, dueCues, expandCues, STALE_HIT, VENTILATOR_RATE } from './sound';
+import { BREATH_RATE, cueEvents, dueCues, sortCues, STALE_HIT, VENTILATOR_RATE } from './sound';
 
 const FLASHES_ON = { noFlash: false };
 
@@ -78,43 +78,18 @@ describe('cueEvents', () => {
   });
 });
 
-describe('expandCues', () => {
-  it('turns a creaking swing into creaks every swing period, until it stops', () => {
-    const cues = expandCues(
-      [
-        { at: 10, sound: 'swing_creak', action: 'start', params: { strength: 0.6 } },
-        { at: 10, sound: 'hum', action: 'start' },
-        { at: 15, sound: 'swing_creak', action: 'stop' },
-      ],
-      37,
-    );
-    const creaks = cues.filter((cue) => cue.sound === 'swing_creak');
-    expect(creaks.every((cue) => cue.action === 'hit')).toBe(true);
-    expect(creaks.map((cue) => cue.at)).toEqual([0, 1, 2, 3].map((i) => 10 + i * CREAK_PERIOD));
-    expect(cues.some((cue) => cue.sound === 'hum')).toBe(true);
-  });
-
-  it('changes the creak with set and keeps creaking to the end when never stopped', () => {
-    const cues = expandCues(
-      [
-        { at: 30, sound: 'swing_creak', action: 'start', params: { strength: 0.3 } },
-        { at: 32, sound: 'swing_creak', action: 'set', params: { strength: 0.9 } },
-      ],
-      35,
-    );
-    expect(cues.map((cue) => cue.params?.strength)).toEqual([0.3, 0.3, 0.9, 0.9]);
-    expect(cues.at(-1)!.at).toBeLessThan(35);
-  });
-
-  it('sorts the cues by time', () => {
-    const cues = expandCues(
-      [
-        { at: 5, sound: 'hum', action: 'stop' },
-        { at: 1, sound: 'hum', action: 'start' },
-      ],
-      10,
-    );
-    expect(cues.map((cue) => cue.at)).toEqual([1, 5]);
+describe('sortCues', () => {
+  it('sorts cues stably by time', () => {
+    const cues = sortCues([
+      { at: 5, sound: 'hum', action: 'stop' },
+      { at: 1, sound: 'hum', action: 'start' },
+      { at: 1, sound: 'monitor', action: 'start' },
+    ]);
+    expect(cues).toEqual([
+      { at: 1, sound: 'hum', action: 'start' },
+      { at: 1, sound: 'monitor', action: 'start' },
+      { at: 5, sound: 'hum', action: 'stop' },
+    ]);
   });
 });
 

@@ -84,7 +84,7 @@ export function lookAt(look: FilmLook, time: number, key = 0, settings?: PlayerS
     weaveY: weave * (hash01(frame * 2 + 1 + key * 7919) * 2 - 1),
     blur: MAX_LOOK.blur * clamp01(look.blur),
     vignette: clamp01(look.vignette),
-    // As in render/fever.ts: the fringes ease in, so a mild fever stays clean.
+    // The fringes ease in nonlinearly, so a mild fever stays clean.
     aberration: MAX_LOOK.aberration * fever ** 1.5,
     warp: MAX_LOOK.warp * fever,
     breath: MAX_LOOK.breath * fever,

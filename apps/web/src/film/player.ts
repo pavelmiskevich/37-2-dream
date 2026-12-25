@@ -5,7 +5,7 @@ import { audioClock, performanceClock, type PlayerClock } from './clock';
 import { frameAt, type FrameState } from './frame';
 import { assetWindow, clipPlayback, clipStart, clipTime } from './preload';
 import { FilmRenderer } from './renderer';
-import { cueEvents, dueCues, expandCues } from './sound';
+import { cueEvents, dueCues, sortCues } from './sound';
 import { planFilm, shotAt, type FilmPlan, type PlayerSettings } from './timeline';
 
 /**
@@ -115,7 +115,7 @@ export class FilmPlayer {
   async load(film: DreamFilm, from = 0): Promise<void> {
     this.stop();
     this.film = film;
-    this.cues = expandCues(film.sounds, film.duration);
+    this.cues = sortCues(film.sounds);
     const first = shotAt(film.shots, from)?.index ?? 0;
     this.windowShot = first;
     const ids = assetWindow(film.shots, first);

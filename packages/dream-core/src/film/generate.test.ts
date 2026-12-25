@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateProfile } from '../profile';
-import { DREAM_MOTIFS } from '../scenes';
+import { DREAM_MOTIFS } from '../awakening';
 import { normalizeSeed, type DreamSeed } from '../seed';
 import { profileRng } from '../streams';
 import { testSeeds } from '../test-utils';
