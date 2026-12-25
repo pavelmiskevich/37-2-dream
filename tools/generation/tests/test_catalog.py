@@ -18,7 +18,11 @@ LIBRARY_TS = generate.REPO / "packages" / "dream-core" / "src" / "film" / "libra
 
 def ts_tuple(name: str) -> tuple[str, ...]:
     text = LIBRARY_TS.read_text(encoding="utf-8")
-    match = re.search(rf"export const {name} = \[(.*?)\] as const;", text, re.S)
+    match = re.search(
+        rf"export const {name} = (?:(?:deepFreeze|Object\.freeze)\(\s*)?\[(.*?)\] as const\s*\)?;",
+        text,
+        re.S,
+    )
     assert match, name
     return tuple(re.findall(r"'([a-z_]+)'", match.group(1)))
 
