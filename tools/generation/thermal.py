@@ -718,7 +718,7 @@ class ThermalGuard:
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        power: Callable[[], str] = power_status,
+        power: Callable[[], str] | None = None,
         watchdog_factory: Callable[[Sensor, ThermalLimits], Watchdog] | None = None,
     ) -> None:
         limits.validate()
@@ -727,7 +727,7 @@ class ThermalGuard:
         self.log = log or ThermalLog(None, echo=None)
         self.clock = clock
         self.sleep = sleep
-        self.power = power
+        self.power = power if power is not None else power_status
         self.watchdog_factory = watchdog_factory or (
             lambda s, lim: Watchdog(s, lim, power=self.power)
         )

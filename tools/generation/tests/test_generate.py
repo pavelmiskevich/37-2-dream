@@ -79,7 +79,8 @@ class GenerateThermalGuardTest(unittest.TestCase):
                 mock.patch.object(generate, "_device_memory", return_value=None),
                 mock.patch.object(generate, "_process_peak_gib", return_value=None),
                 mock.patch.object(thermal.WindowsThermalZoneSensor, "read", return_value=60.0),
-                mock.patch.object(thermal, "power_status", return_value=thermal.POWER_AC),
+                mock.patch.object(thermal.sys, "platform", "linux"),
+                mock.patch.object(thermal, "power_status", return_value=thermal.POWER_AC) as mock_power,
             ):
                 rc = generate.main(
                     [
@@ -102,6 +103,7 @@ class GenerateThermalGuardTest(unittest.TestCase):
                 )
 
             self.assertEqual(rc, 0)
+            self.assertGreater(mock_power.call_count, 0)
             self.assertEqual(len(received_watchdogs), 1)
             self.assertIsInstance(received_watchdogs[0], thermal.Watchdog)
             with log_path.open(newline="", encoding="utf-8") as fh:
@@ -158,7 +160,8 @@ class GenerateThermalGuardTest(unittest.TestCase):
                 mock.patch.object(generate, "_device_memory", return_value=None),
                 mock.patch.object(generate, "_process_peak_gib", return_value=None),
                 mock.patch.object(thermal.WindowsThermalZoneSensor, "read", fake_read),
-                mock.patch.object(thermal, "power_status", return_value=thermal.POWER_AC),
+                mock.patch.object(thermal.sys, "platform", "linux"),
+                mock.patch.object(thermal, "power_status", return_value=thermal.POWER_AC) as mock_power,
             ):
                 rc = generate.main(
                     [
@@ -181,6 +184,7 @@ class GenerateThermalGuardTest(unittest.TestCase):
                 )
 
             self.assertEqual(rc, thermal.EXIT_THERMAL_ABORT)
+            self.assertGreater(mock_power.call_count, 0)
             self.assertFalse(generate_called)
             with log_path.open(newline="", encoding="utf-8") as fh:
                 rows = list(csv.DictReader(fh))
