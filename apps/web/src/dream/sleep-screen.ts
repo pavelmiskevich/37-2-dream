@@ -105,17 +105,21 @@ export function createSleepScreen(options: SleepScreenOptions, root: HTMLElement
   root.append(element);
   button.focus({ preventScroll: true });
 
+  const setBusy = (busy: boolean) => {
+    button.disabled = busy;
+    noFlash.disabled = busy;
+    for (const radio of radios) radio.disabled = busy;
+    button.textContent = busy ? SLEEP_LOADING : SLEEP_ACTION;
+    element.classList.toggle('sleep--busy', busy);
+  };
+
   return {
     element,
     choice,
-    setBusy(busy) {
-      button.disabled = busy;
-      noFlash.disabled = busy;
-      for (const radio of radios) radio.disabled = busy;
-      button.textContent = busy ? SLEEP_LOADING : SLEEP_ACTION;
-      element.classList.toggle('sleep--busy', busy);
-    },
+    setBusy,
     fail(message) {
+      setBusy(false);
+      button.disabled = true;
       button.hidden = true;
       status.hidden = false;
       status.textContent = message;
