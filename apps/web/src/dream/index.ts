@@ -24,7 +24,7 @@ import { showBrokenScreen } from './broken-screen';
 import { DreamStartError, failureMessage, soundStoppedBySystem } from './failure';
 import { SLEEP_UNAVAILABLE } from './lines';
 import { createPauseScreen } from './pause-screen';
-import { DEFAULT_LENGTH, dreamUrl, parseDreamQuery, queryWithDream } from './query';
+import { DEFAULT_LENGTH, dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream } from './query';
 import { readSettings, writeSettings } from './settings';
 import { createSleepScreen, type SleepChoice } from './sleep-screen';
 import { wakingFrame, wakingSamples } from './waking';
@@ -58,7 +58,7 @@ async function copyText(text: string): Promise<boolean> {
  *
  * Address: `?seed=…&length=short|long` plays that dream; without a seed a
  * fresh one is drawn, and the address is rewritten to name the dream on
- * screen. `&noflash=1` ticks "без вспышек".
+ * screen. `&noflash=1` or `&noflash=0` overrides "без вспышек".
  *
  * There are no controls after the click: Esc (or the page going to the
  * background) only pauses, and the pause only goes on or leaves.
@@ -155,7 +155,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   const settings = readSettings();
   const library = fetchLibrary(LIBRARY_ROOT);
 
-  const showJournal = (film: DreamFilm, manifest: LibraryManifest) => {
+  const showJournal = (film: DreamFilm, manifest: LibraryManifest, noFlash: boolean) => {
     const journal = createDreamJournal<FilmSummary>();
     const entry = journal.record(summarizeFilm(film, manifest), new Date());
     const blocks = filmJournalCard(entry);
@@ -167,7 +167,15 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       onCopyLink: () => copyText(link),
       // A new dream of the same length, unlike the last ones (D-021); its screen asks for the click again (D-010).
       onSleepAgain: () =>
-        window.location.assign(dreamUrl(freshSeed(journal.recentSeeds(RECENT_DREAMS)), film.length, window.location)),
+        window.location.assign(
+          nextDreamUrl(
+            freshSeed(journal.recentSeeds(RECENT_DREAMS)),
+            film.length,
+            window.location,
+            noFlash,
+            readSettings().noFlash,
+          ),
+        ),
     });
   };
 
@@ -238,7 +246,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       setPhase('journal');
       letSleep();
       audio?.dispose(JOURNAL_FADE);
-      showJournal(film, manifest);
+      showJournal(film, manifest, choice.noFlash);
     } finally {
       // Even if the awakening or the journal breaks, the bedroom overlay,
       // textures, clips and the WebGL context are let go; the broken screen
@@ -252,7 +260,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     seed,
     temperature: DREAM_TEMPERATURE,
     length: query.length ?? DEFAULT_LENGTH,
-    noFlash: query.noFlash || settings.noFlash,
+    noFlash: initialNoFlash(query.noFlash, settings.noFlash),
     onLength: nameDream,
     onNoFlash: (noFlash) => writeSettings({ noFlash }),
     onSleep: (choice) => {
