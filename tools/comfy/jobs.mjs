@@ -6,7 +6,8 @@
  * later — the queue lives on the PC, the laptop may sleep meanwhile.
  */
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 /** A retry of a still takes the next seed; of a clip, ten further (docs/desktop.md). */
 export const SEED_STEP = { still: 1, clip: 10 };
@@ -15,10 +16,19 @@ export function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+export function writeTextAtomic(path, text) {
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
 export function writeJsonAtomic(path, data) {
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-  renameSync(tmp, path);
+  writeTextAtomic(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /** `scene` plus the style, exactly as `Scene.prompt` in generate.py. */

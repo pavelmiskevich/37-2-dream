@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
+import { importResults } from './comfy.mjs';
 import { clipJobs, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, variantId, withVariants } from './jobs.mjs';
 import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, only, readWorkflow } from './workflows.mjs';
@@ -275,5 +277,259 @@ describe('into the library', () => {
     const others = (data) => data.scenes.filter((s) => s.id !== 'yard-day-dandelions');
     assert.deepEqual(others(after), others(before));
     assert.equal(changed.replace('1320199', '1320104'), text);
+  });
+});
+
+describe('importResults consistency (#163)', () => {
+  function makeFixture() {
+    const root = mkdtempSync(join(tmpdir(), 'comfy-import-'));
+    const lib = join(root, 'library');
+    const out = join(root, 'out');
+    mkdirSync(join(lib, 'stills'), { recursive: true });
+    mkdirSync(join(lib, 'clips'), { recursive: true });
+    mkdirSync(out, { recursive: true });
+    const baseStill = {
+      id: 'yard-base',
+      kind: 'still',
+      file: 'stills/yard-base.webp',
+      width: 1280,
+      height: 720,
+      tags: { location: 'yard', motifs: [], people: 'none', mood: 'calm', time: 'day' },
+      generation: { model: 'Tongyi-MAI/Z-Image-Turbo', license: 'Apache-2.0', prompt: 'yard', seed: 100, source: 'local-desktop' },
+    };
+    const manifest = { version: 1, assets: [baseStill] };
+    const manifestPath = join(lib, 'library.json');
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFileSync(join(lib, 'stills/yard-base.webp'), 'orig-still');
+    const catalogPath = join(root, 'prompts.json');
+    const catalogData = {
+      model: 'Tongyi-MAI/Z-Image-Turbo',
+      license: 'Apache-2.0',
+      style: '35mm film',
+      scenes: [
+        {
+          id: 'yard-base',
+          scene: 'An empty yard.',
+          seed: 100,
+          tags: { location: 'yard', motifs: [], people: 'none', mood: 'calm', time: 'day' },
+        },
+        {
+          id: 'hall-new',
+          scene: 'An empty hall.',
+          seed: 200,
+          tags: { location: 'stairwell', motifs: [], people: 'none', mood: 'dread', time: 'night' },
+        },
+      ],
+    };
+    writeFileSync(catalogPath, `${JSON.stringify(catalogData, null, 2)}\n`);
+    const writeResult = (name, job, content) => {
+      writeFileSync(join(out, job.files[0]), content);
+      writeFileSync(join(out, `${name}.json`), `${JSON.stringify(job, null, 2)}\n`);
+    };
+    const fakeDeps = (overrides = {}) => ({
+      catalogPath,
+      convertStill: (src, dst) => {
+        writeFileSync(dst, `converted:${readFileSync(src, 'utf8')}`);
+        return { width: 1280, height: 720 };
+      },
+      convertClip: (src, dst) => {
+        writeFileSync(dst, `converted:${readFileSync(src, 'utf8')}`);
+        return { width: 1280, height: 720, duration: 5 };
+      },
+      ...overrides,
+    });
+    const noStageDirs = () => readdirSync(lib).filter((entry) => entry.startsWith('.comfy-import-'));
+    return {
+      root,
+      lib,
+      out,
+      manifestPath,
+      catalogPath,
+      writeResult,
+      fakeDeps,
+      noStageDirs,
+      cleanup: () => rmSync(root, { recursive: true, force: true }),
+    };
+  }
+
+  const clipJob = (id, seed, from = 'yard-base') => ({
+    kind: 'clip',
+    id,
+    seed,
+    prompt: 'slow drift',
+    from,
+    model: 'Wan-AI/Wan2.2-TI2V-5B',
+    license: 'Apache-2.0',
+    files: [`${id}_${seed}.mp4`],
+  });
+
+  const stillJob = (id, seed) => ({
+    kind: 'still',
+    id,
+    seed,
+    prompt: 'empty scene',
+    model: 'Tongyi-MAI/Z-Image-Turbo',
+    license: 'Apache-2.0',
+    files: [`${id}_${seed}.png`],
+  });
+
+  it('leaves no orphan media when a later item is missing, and succeeds on retry', () => {
+    const f = makeFixture();
+    try {
+      const beforeManifest = readFileSync(f.manifestPath, 'utf8');
+      f.writeResult('clip-one_1001', clipJob('clip-one', 1001), 'raw-1');
+      assert.throws(
+        () => importResults({ library: f.lib, out: f.out, positionals: ['clip-one_1001', 'clip-two_1002'] }, f.fakeDeps()),
+        /No .*clip-two_1002\.json/,
+      );
+      assert.equal(existsSync(join(f.lib, 'clips/clip-one.mp4')), false);
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      assert.deepEqual(f.noStageDirs(), []);
+
+      f.writeResult('clip-two_1002', clipJob('clip-two', 1002), 'raw-2');
+      importResults({ library: f.lib, out: f.out, positionals: ['clip-one_1001', 'clip-two_1002'] }, f.fakeDeps());
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-one.mp4'), 'utf8'), 'converted:raw-1');
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-two.mp4'), 'utf8'), 'converted:raw-2');
+      const after = readJson(f.manifestPath);
+      assert.deepEqual(after.assets.map((a) => a.id), ['yard-base', 'clip-one', 'clip-two']);
+      assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('keeps replaced media and manifest untouched when conversion fails midway, then retries cleanly', () => {
+    const f = makeFixture();
+    try {
+      f.writeResult('clip-one_1001', clipJob('clip-one', 1001), 'old-1');
+      importResults({ library: f.lib, out: f.out, positionals: ['clip-one_1001'] }, f.fakeDeps());
+      const beforeManifest = readFileSync(f.manifestPath, 'utf8');
+
+      f.writeResult('clip-one_1011', clipJob('clip-one', 1011), 'new-1');
+      f.writeResult('clip-two_1002', clipJob('clip-two', 1002), 'bad-2');
+      const failingDeps = f.fakeDeps({
+        convertClip: (src, dst) => {
+          if (src.includes('clip-two_1002')) throw new Error('ffmpeg failed');
+          writeFileSync(dst, `converted:${readFileSync(src, 'utf8')}`);
+          return { width: 1280, height: 720, duration: 5 };
+        },
+      });
+      assert.throws(
+        () => importResults({ library: f.lib, out: f.out, positionals: ['clip-one_1011', 'clip-two_1002'] }, failingDeps),
+        /ffmpeg failed/,
+      );
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-one.mp4'), 'utf8'), 'converted:old-1');
+      assert.equal(existsSync(join(f.lib, 'clips/clip-two.mp4')), false);
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      assert.deepEqual(f.noStageDirs(), []);
+
+      f.writeResult('clip-two_1002', clipJob('clip-two', 1002), 'good-2');
+      importResults({ library: f.lib, out: f.out, positionals: ['clip-one_1011', 'clip-two_1002'] }, f.fakeDeps());
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-one.mp4'), 'utf8'), 'converted:new-1');
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-two.mp4'), 'utf8'), 'converted:good-2');
+      assert.equal(readJson(f.manifestPath).assets.find((a) => a.id === 'clip-one').generation.seed, 1011);
+      assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('keeps stills, manifest and catalog consistent on failure and updates them on retry', () => {
+    const f = makeFixture();
+    try {
+      const beforeManifest = readFileSync(f.manifestPath, 'utf8');
+      const beforeCatalog = readFileSync(f.catalogPath, 'utf8');
+      f.writeResult('yard-base_105', stillJob('yard-base', 105), 'new-still');
+      f.writeResult('yard-base_106', stillJob('yard-base', 106), 'bad-variant');
+      const failingDeps = f.fakeDeps({
+        convertStill: (src, dst) => {
+          if (src.includes('yard-base_106')) throw new Error('still convert failed');
+          writeFileSync(dst, `converted:${readFileSync(src, 'utf8')}`);
+          return { width: 1280, height: 720 };
+        },
+      });
+      assert.throws(
+        () => importResults({ library: f.lib, out: f.out, positionals: ['yard-base_105', 'yard-base_106'] }, failingDeps),
+        /still convert failed/,
+      );
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'orig-still');
+      assert.equal(existsSync(join(f.lib, 'stills/yard-base-2.webp')), false);
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      assert.equal(readFileSync(f.catalogPath, 'utf8'), beforeCatalog);
+      assert.deepEqual(f.noStageDirs(), []);
+
+      importResults({ library: f.lib, out: f.out, positionals: ['yard-base_105', 'yard-base_106'] }, f.fakeDeps());
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'converted:new-still');
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base-2.webp'), 'utf8'), 'converted:bad-variant');
+      const scenes = readJson(f.catalogPath).scenes;
+      assert.equal(scenes.find((s) => s.id === 'yard-base').seed, 105);
+      assert.equal(scenes.find((s) => s.id === 'yard-base-2').seed, 106);
+      assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('rolls back media and manifest when writing the manifest or catalog fails', () => {
+    const f = makeFixture();
+    try {
+      const beforeManifest = readFileSync(f.manifestPath, 'utf8');
+      const beforeCatalog = readFileSync(f.catalogPath, 'utf8');
+      f.writeResult('yard-base_109', stillJob('yard-base', 109), 'new-base');
+      f.writeResult('clip-new_2001', clipJob('clip-new', 2001), 'new-clip');
+
+      assert.throws(
+        () =>
+          importResults(
+            { library: f.lib, out: f.out, positionals: ['yard-base_109', 'clip-new_2001'] },
+            f.fakeDeps({
+              writeManifest: () => {
+                throw new Error('manifest write failed');
+              },
+            }),
+          ),
+        /manifest write failed/,
+      );
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'orig-still');
+      assert.equal(existsSync(join(f.lib, 'clips/clip-new.mp4')), false);
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      assert.equal(readFileSync(f.catalogPath, 'utf8'), beforeCatalog);
+      assert.deepEqual(f.noStageDirs(), []);
+
+      assert.throws(
+        () =>
+          importResults(
+            { library: f.lib, out: f.out, positionals: ['yard-base_109', 'clip-new_2001'] },
+            f.fakeDeps({
+              writeCatalog: () => {
+                throw new Error('catalog write failed');
+              },
+            }),
+          ),
+        /catalog write failed/,
+      );
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'orig-still');
+      assert.equal(existsSync(join(f.lib, 'clips/clip-new.mp4')), false);
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      assert.equal(readFileSync(f.catalogPath, 'utf8'), beforeCatalog);
+      assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('allows importing a new still and a clip made from it in the same batch', () => {
+    const f = makeFixture();
+    try {
+      f.writeResult('hall-new_200', stillJob('hall-new', 200), 'hall-raw');
+      f.writeResult('clip-hall_3001', clipJob('clip-hall', 3001, 'hall-new'), 'clip-hall-raw');
+      importResults({ library: f.lib, out: f.out, positionals: ['hall-new_200', 'clip-hall_3001'] }, f.fakeDeps());
+      assert.equal(readFileSync(join(f.lib, 'stills/hall-new.webp'), 'utf8'), 'converted:hall-raw');
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-hall.mp4'), 'utf8'), 'converted:clip-hall-raw');
+      assert.deepEqual(readJson(f.manifestPath).assets.map((a) => a.id), ['yard-base', 'hall-new', 'clip-hall']);
+      assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
   });
 });
