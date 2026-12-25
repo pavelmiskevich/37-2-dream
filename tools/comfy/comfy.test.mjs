@@ -4,8 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
-import { clipJobs, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, variantId, withVariants } from './jobs.mjs';
-import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, upsertAsset } from './library.mjs';
+import { clipJobs, defaultStillSeed, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, stillSeed, variantId, withVariants } from './jobs.mjs';
+import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, only, readWorkflow } from './workflows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -69,6 +69,44 @@ describe('jobs', () => {
       compared++;
     }
     assert.ok(compared > 50);
+  });
+
+  it('matches Scene.generation_seed() for stills with and without an explicit seed (#169)', () => {
+    assert.equal(defaultStillSeed('thermometer-corridor-endless'), 2145213146);
+    const seedless = catalog.scenes.filter((s) => s.seed === undefined);
+    assert.equal(seedless.length, 14);
+    for (const scene of seedless) {
+      const seed = stillSeed(scene);
+      assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 31, scene.id);
+      const asset = library.assets.find((a) => a.kind === 'still' && a.id === scene.id);
+      assert.ok(asset, `${scene.id} should be in library.json`);
+      assert.equal(seed, asset.generation.seed, scene.id);
+    }
+    let compared = 0;
+    for (const asset of library.assets) {
+      const scene = catalog.scenes.find((s) => s.id === asset.id);
+      if (asset.kind !== 'still' || !scene) continue;
+      assert.equal(stillSeed(scene), asset.generation.seed, asset.id);
+      compared++;
+    }
+    assert.ok(compared > 50);
+  });
+
+  it('queues stills without a catalog seed when @seed is omitted (#169)', () => {
+    const [explicit] = stillJobs(catalog, [parseTarget('thermometer-corridor-endless')], libraryIds);
+    assert.equal(explicit.seed, 2145213146);
+    assert.equal(stillJobs(catalog, [parseTarget('thermometer-corridor-endless@42')], libraryIds)[0].seed, 42);
+    assert.deepEqual(withVariants([explicit], 2).map((j) => j.seed), [2145213146, 2145213147]);
+
+    const lacking = new Set([...libraryIds].filter((id) => id !== 'thermometer-corridor-endless' && id !== 'jam-jar-shelf'));
+    const missing = stillJobs(catalog, [], lacking);
+    assert.deepEqual(
+      missing.map((j) => [j.id, j.seed]),
+      [
+        ['thermometer-corridor-endless', defaultStillSeed('thermometer-corridor-endless')],
+        ['jam-jar-shelf', defaultStillSeed('jam-jar-shelf')],
+      ],
+    );
   });
 
   it('queues every still the library lacks, with its catalog seed', () => {
@@ -275,5 +313,85 @@ describe('into the library', () => {
     const others = (data) => data.scenes.filter((s) => s.id !== 'yard-day-dandelions');
     assert.deepEqual(others(after), others(before));
     assert.equal(changed.replace('1320199', '1320104'), text);
+  });
+
+  it('supports base and variant import for scenes without a seed field (#169)', () => {
+    const text = readFileSync(join(REPO, 'tools/generation/prompts.json'), 'utf8');
+    const before = JSON.parse(text);
+    const defaultSeed = defaultStillSeed('thermometer-corridor-endless');
+
+    // Keeping the default computed seed leaves the catalog untouched.
+    assert.equal(setCatalogSeed(text, 'thermometer-corridor-endless', defaultSeed), text);
+
+    // Explicitly replacing the seed inserts "seed" right before "scene".
+    const replaced = setCatalogSeed(text, 'thermometer-corridor-endless', 1390101);
+    const replacedData = JSON.parse(replaced);
+    assert.equal(replacedData.scenes.find((s) => s.id === 'thermometer-corridor-endless').seed, 1390101);
+    assert.equal(replaced.replace('      "seed": 1390101,\n', ''), text);
+    const others = (data) => data.scenes.filter((s) => s.id !== 'thermometer-corridor-endless');
+    assert.deepEqual(others(replacedData), others(before));
+
+    // When a seedless scene has "style", insert "seed" before "style".
+    const withStyle = `{
+  "scenes": [
+    {
+      "id": "styled-seedless",
+      "priority": 1,
+      "tags": { "location": "yard", "motifs": [], "people": "none", "mood": "calm", "time": "day" },
+      "style": "Custom style.",
+      "scene": "A yard"
+    }
+  ]
+}
+`;
+    const styledUpdated = setCatalogSeed(withStyle, 'styled-seedless', 777);
+    assert.equal(JSON.parse(styledUpdated).scenes[0].seed, 777);
+    assert.equal(styledUpdated.indexOf('"seed": 777,') < styledUpdated.indexOf('"style":'), true);
+    assert.equal(styledUpdated.replace('      "seed": 777,\n', ''), withStyle);
+
+    // Adding a second accepted variant keeps the base scene seedless and writes seed into the variant.
+    const withVariant = addCatalogVariant(text, 'thermometer-corridor-endless', 'thermometer-corridor-endless-2', 1390102);
+    const variantData = JSON.parse(withVariant);
+    const at = variantData.scenes.findIndex((s) => s.id === 'thermometer-corridor-endless');
+    assert.equal(variantData.scenes.length, before.scenes.length + 1);
+    assert.equal('seed' in variantData.scenes[at], false);
+    assert.deepEqual(variantData.scenes[at + 1], { ...variantData.scenes[at], id: 'thermometer-corridor-endless-2', seed: 1390102 });
+
+    // Full import flow via updateStillCatalog: default base + variant.
+    let flow = text;
+    flow = updateStillCatalog(flow, before, {
+      baseId: 'thermometer-corridor-endless',
+      id: 'thermometer-corridor-endless',
+      seed: defaultSeed,
+    });
+    assert.equal(flow, text);
+    flow = updateStillCatalog(flow, before, {
+      baseId: 'thermometer-corridor-endless',
+      id: 'thermometer-corridor-endless-2',
+      seed: 1390102,
+    });
+    const flowData = JSON.parse(flow);
+    const flowAt = flowData.scenes.findIndex((s) => s.id === 'thermometer-corridor-endless');
+    assert.equal('seed' in flowData.scenes[flowAt], false);
+    assert.equal(flowData.scenes[flowAt + 1].id, 'thermometer-corridor-endless-2');
+    assert.equal(flowData.scenes[flowAt + 1].seed, 1390102);
+
+    // Full import flow via updateStillCatalog: overridden base + variant.
+    let overridden = text;
+    overridden = updateStillCatalog(overridden, before, {
+      baseId: 'thermometer-corridor-endless',
+      id: 'thermometer-corridor-endless',
+      seed: 1390101,
+    });
+    overridden = updateStillCatalog(overridden, before, {
+      baseId: 'thermometer-corridor-endless',
+      id: 'thermometer-corridor-endless-2',
+      seed: 1390102,
+    });
+    const overriddenData = JSON.parse(overridden);
+    const overriddenAt = overriddenData.scenes.findIndex((s) => s.id === 'thermometer-corridor-endless');
+    assert.equal(overriddenData.scenes[overriddenAt].seed, 1390101);
+    assert.equal(overriddenData.scenes[overriddenAt + 1].id, 'thermometer-corridor-endless-2');
+    assert.equal(overriddenData.scenes[overriddenAt + 1].seed, 1390102);
   });
 });
