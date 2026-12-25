@@ -121,15 +121,15 @@ export function expandCues(cues: readonly SoundCue[], duration: number): SoundCu
 }
 
 /**
- * Cues to fire when the clock moves from `from` to `to` (`[from, to)`, cues
- * sorted by time). Hits reached more than `STALE_HIT` late are dropped; state
- * cues (start, stop, set) always apply, so after a stall or a seek the mix is
- * what the film expects.
+ * Cues to fire when the clock moves from `from` to `to` (`[from, to)`, or
+ * `[from, to]` when `includeEnd` is true; cues sorted by time). Hits reached
+ * more than `STALE_HIT` late are dropped; state cues (start, stop, set) always
+ * apply, so after a stall or a seek the mix is what the film expects.
  */
-export function dueCues(cues: readonly SoundCue[], from: number, to: number): SoundCue[] {
+export function dueCues(cues: readonly SoundCue[], from: number, to: number, includeEnd = false): SoundCue[] {
   const due: SoundCue[] = [];
   for (const cue of cues) {
-    if (cue.at >= to) break;
+    if (includeEnd ? cue.at > to : cue.at >= to) break;
     if (cue.at < from) continue;
     if (isHit(cue) && to - cue.at > STALE_HIT) continue;
     due.push(cue);
