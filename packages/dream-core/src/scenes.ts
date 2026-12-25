@@ -83,6 +83,9 @@ const AWAKENING_REASON_CATALOG: Catalog<PlannedAwakeningReason> = [
   { id: 'unknown', baseWeight: 1, rarity: 0, cooldownScenes: 0 },
 ];
 
+/** Temperature measured on waking up, °C (vision: the fever has broken). */
+export const AWAKENING_TEMPERATURE = 36.9;
+
 /**
  * The temperature is fixed by the vision (36,9: the fever has broken). The
  * reason is mostly the tea and rarely unknown (spec §35, D-020); the reveals
@@ -95,7 +98,7 @@ export function generateAwakeningParams(heard: readonly DreamMotif[], rng: Rng):
   if (reason === undefined) throw new Error('Catalog has no pickable items.');
   return {
     reason: reason.id,
-    temperature: 36.9,
+    temperature: AWAKENING_TEMPERATURE,
     reveals: heard.map((motif) => ({ motif, source: MOTIF_SOURCES[motif] })),
   };
 }
