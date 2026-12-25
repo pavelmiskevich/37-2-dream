@@ -27,7 +27,7 @@ import { filmLengthMs, planBeats, scareCount, tensionAt, type Beat, type BeatRol
 import { createCaster } from './cast';
 import { FALL_ENDING, fallCamera, planEnding } from './ending';
 import type { DreamFilm, DreamLength, GenerateFilm, Shot, SoundCue } from './film';
-import type { LibraryAsset, LibraryManifest } from './library';
+import { validateLibraryManifest, type LibraryAsset, type LibraryManifest } from './library';
 import { cameraFor, cutFor, lookFor, parallaxFor } from './look';
 import { planPlaces } from './places';
 import { planSound, type TimedShot } from './sound';
@@ -102,6 +102,7 @@ function shotLengths(beat: Beat, length: DreamLength, profile: DreamProfile, rng
 }
 
 export const generateFilm: GenerateFilm = (seed: DreamSeed, length: DreamLength, library: LibraryManifest): DreamFilm => {
+  validateLibraryManifest(library);
   const profile = generateProfile(profileRng(seed));
   const totalMs = filmLengthMs(length, profile);
 

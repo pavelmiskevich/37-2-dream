@@ -262,7 +262,7 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
   const recentLocations: LocationTag[] = [];
 
   const fits = (asset: LibraryAsset, ms: number): boolean =>
-    asset.kind !== 'clip' || asset.duration === undefined || asset.duration * 1000 >= ms;
+    asset.kind !== 'clip' || (asset.duration !== undefined && Number.isFinite(asset.duration) && asset.duration * 1000 >= ms);
 
   const weight = (asset: LibraryAsset, role: BeatRole): number => {
     let w = fixed(asset, role) * compatible(asset);
