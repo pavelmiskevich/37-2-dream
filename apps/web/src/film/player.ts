@@ -108,9 +108,12 @@ export class FilmPlayer {
   }
 
   /**
-   * Sets the film and waits for the assets of its first shots (from `from`).
+   * Sets the film and waits for the asset of its first shot (from `from`).
    * Rejects with `FilmAssetError` when the first shot's asset cannot be
    * loaded: a film that would open on a black screen does not start (#81).
+   * The rest of the opening window keeps warming in the background — the film
+   * does not stand on the loading screen for a second picture (#176); a shot
+   * whose file is still on its way plays black until it arrives.
    */
   async load(film: DreamFilm, from = 0): Promise<void> {
     this.stop();
@@ -121,9 +124,10 @@ export class FilmPlayer {
     const ids = assetWindow(film.shots, first);
     this.assets.keep(ids);
     const ready = assetWindow(film.shots, first, START_READY - 1, 0);
-    const loaded = await Promise.all(ready.map((id) => this.assets.request(id)));
     const firstId = ready[0];
-    if (firstId !== undefined && loaded[0] === null) throw new FilmAssetError(firstId);
+    if (firstId === undefined) return;
+    if ((await this.assets.request(firstId)) === null) throw new FilmAssetError(firstId);
+    for (const id of ready.slice(1)) void this.assets.request(id);
   }
 
   /** Plays the loaded film; resolves when it is over (or stopped). */

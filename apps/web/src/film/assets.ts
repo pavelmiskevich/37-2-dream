@@ -7,8 +7,13 @@ import { assetIndex, assetUrl } from './preload';
  * Library assets on the GPU: stills with their depth maps and clips as video
  * textures. Loads are deduplicated; the player asks for a window of upcoming
  * shots (`assetWindow`) and releases the rest, so cuts never wait for a file.
- * Every image load is answered within `IMAGE_TIMEOUT_MS`, so a request that
- * stays open cannot hold up the start of the film (#176).
+ *
+ * Two waits, two promises (#176). `IMAGE_WAIT_MS` is how long a caller agrees to
+ * stand still for a picture; when it runs out the request answers "not yet" and the
+ * download keeps going, so a slow file arrives late instead of never. Only a
+ * connection that stopped answering at all is cut off, by the hard cap
+ * `IMAGE_TIMEOUT_MS`. A load the window no longer wants, or a cache that is
+ * disposed, is aborted too: nothing keeps fetching in the background.
  */
 
 export interface LoadedAsset {
@@ -24,35 +29,134 @@ export interface LoadedAsset {
 /** A clip is usable once it can show its first frame; give up on it after this long. */
 const CLIP_TIMEOUT_MS = 15_000;
 
-/** How long a still image or its depth map may take; #176. */
-export const IMAGE_TIMEOUT_MS = 15_000;
+/** How long a caller waits for a picture before the film goes on without it; #176. */
+export const IMAGE_WAIT_MS = 15_000;
+
+/** How long one download of a picture may take before it is cut off; #176. */
+export const IMAGE_TIMEOUT_MS = 60_000;
+
+/** A depth map is optional: one that is slower than this leaves its shot flat. */
+const DEPTH_TIMEOUT_MS = 5_000;
 
 /** Loads and decodes one image from the library; the seam tests replace. */
-export type ImageLoader = (url: string) => Promise<HTMLImageElement>;
+export type ImageLoader = (url: string, signal?: AbortSignal) => Promise<HTMLImageElement>;
 
-async function loadImage(url: string): Promise<HTMLImageElement> {
+function abortReason(signal: AbortSignal, message: string): unknown {
+  return signal.reason ?? new Error(message);
+}
+
+async function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
+  if (signal?.aborted) throw abortReason(signal, `Image load aborted: ${url}`);
+
   const image = new Image();
   image.decoding = 'async';
   image.crossOrigin = 'anonymous';
   image.src = url;
-  await image.decode();
-  return image;
+
+  if (!signal) {
+    await image.decode();
+    return image;
+  }
+
+  const abortSignal = signal;
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    let done = false;
+    function settle(end: () => void): void {
+      if (done) return;
+      done = true;
+      abortSignal.removeEventListener('abort', onAbort);
+      end();
+    }
+    function onAbort(): void {
+      // Resetting src tells the browser to drop the request and the pending decode job.
+      image.src = '';
+      settle(() => reject(abortReason(abortSignal, `Image load aborted: ${url}`)));
+    }
+    abortSignal.addEventListener('abort', onAbort, { once: true });
+    image.decode().then(
+      () => settle(() => resolve(image)),
+      (error: unknown) => settle(() => reject(error)),
+    );
+  });
 }
 
 /**
- * `load`, but answered by `ms` at the latest: a request that stays open — no
- * data, no error — must not hold the whole dream behind it (#176). An answer
- * that arrives after the deadline is ignored.
+ * `load`, but answered by `ms` at the latest: a request that stays open — no data,
+ * no error — must not hold the whole dream behind it (#176). An answer that arrives
+ * after the deadline is ignored, and `ms` is only ever a last resort: the deadline
+ * timer is cleared as soon as the load settles, including when `load` throws at once.
+ * When `parent` aborts first, the loader is told to stop and the attempt fails with
+ * the reason the caller gave it.
  */
-function withTimeout<T>(load: () => Promise<T>, ms: number, message: string): Promise<T> {
+function withTimeout<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  message: string,
+  parent?: AbortSignal,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    load().then(
+    const controller = new AbortController();
+    let settled = false;
+
+    function finish(end: () => void): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      parent?.removeEventListener('abort', onParentAbort);
+      controller.signal.removeEventListener('abort', onAbort);
+      end();
+    }
+    function onAbort(): void {
+      finish(() => reject(abortReason(controller.signal, message)));
+    }
+    function onParentAbort(): void {
+      controller.abort(parent?.reason);
+    }
+
+    if (parent?.aborted) {
+      reject(abortReason(parent, message));
+      return;
+    }
+
+    const timer = setTimeout(() => controller.abort(new Error(message)), ms);
+    parent?.addEventListener('abort', onParentAbort, { once: true });
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      load(controller.signal).then(
+        (value) => finish(() => resolve(value)),
+        (error: unknown) => finish(() => reject(error)),
+      );
+    } catch (error) {
+      // A loader that throws before it can be told anything still has no deadline to wait out.
+      finish(() => reject(error));
+    }
+  });
+}
+
+/** Answers `WAITED_OUT` when `ms` passes first; the awaited load is left running. */
+const WAITED_OUT = Symbol('waited out');
+
+function raceWithWait<T>(loading: Promise<T>, ms: number): Promise<T | typeof WAITED_OUT> {
+  return new Promise<T | typeof WAITED_OUT>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(
+      () => {
+        settled = true;
+        resolve(WAITED_OUT);
+      },
+      ms,
+    );
+    loading.then(
       (value) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         resolve(value);
       },
       (error: unknown) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         reject(error);
       },
@@ -106,6 +210,8 @@ export class AssetCache {
   private readonly index: Map<string, LibraryAsset>;
   private readonly loading: RetryingLoads<LoadedAsset>;
   private readonly ready = new Map<string, LoadedAsset>();
+  /** One controller per load on its way, so the window can call it back. */
+  private readonly active = new Map<string, AbortController>();
   private disposed = false;
 
   /**
@@ -121,8 +227,10 @@ export class AssetCache {
     this.index = assetIndex(manifest);
     this.loading = new RetryingLoads((id) => this.load(id), {
       onError: (id, error) => {
-        // An asset dropped from the window while loading is not a failure.
-        if (!this.disposed && !(error instanceof ReleasedWhileLoading)) console.warn(`Film asset "${id}" is not available (yet)`, error);
+        // An asset the window called back is not a failure and is not worth a warning.
+        if (!this.disposed && !(error instanceof ReleasedWhileLoading)) {
+          console.warn(`Film asset "${id}" is not available (yet)`, error);
+        }
       },
     });
   }
@@ -135,28 +243,44 @@ export class AssetCache {
   /**
    * Loads an asset (once); resolves to null when it cannot be loaded. A failed
    * asset is tried again when it is asked for after `LOAD_RETRY_MS` (#81).
+   *
+   * The answer comes by `IMAGE_WAIT_MS` at the latest, which is what keeps the start
+   * of the film from standing behind an open request (#176). Waiting is not giving
+   * up: a picture that is merely slow keeps downloading and shows up in `get` when
+   * it lands.
    */
-  request(id: string): Promise<LoadedAsset | null> {
-    return this.loading.request(id);
+  async request(id: string): Promise<LoadedAsset | null> {
+    const cached = this.ready.get(id);
+    if (cached) return cached;
+    const outcome = await raceWithWait(this.loading.request(id), IMAGE_WAIT_MS);
+    return outcome === WAITED_OUT ? null : outcome;
   }
 
   /**
-   * Keeps `ids` loaded (requesting the missing ones, in order) and releases
-   * everything else; a load still on its way that is no longer wanted is
-   * dropped, and released the moment it arrives.
+   * Keeps `ids` loaded, warming the missing ones in the background, and releases
+   * everything else; a load the window no longer wants is called back at once —
+   * its request stops, its download is aborted, its textures are freed.
    */
   keep(ids: readonly string[]): void {
-    for (const id of ids) void this.request(id);
+    // Warming never waits: the window is filled ahead of the cuts, and a picture
+    // that arrives late is simply there when the next scene asks for it.
+    for (const id of ids) if (!this.ready.has(id)) void this.loading.request(id);
     for (const [id, loaded] of this.ready) {
       if (ids.includes(id)) continue;
       this.release(loaded);
       this.ready.delete(id);
     }
-    for (const id of this.loading.ids()) if (!ids.includes(id)) this.loading.forget(id);
+    for (const id of this.loading.ids()) {
+      if (ids.includes(id)) continue;
+      this.cancel(id);
+      this.loading.forget(id);
+    }
   }
 
   dispose(): void {
     this.disposed = true;
+    for (const [id, controller] of this.active) controller.abort(new ReleasedWhileLoading(id));
+    this.active.clear();
     for (const loaded of this.ready.values()) this.release(loaded);
     this.ready.clear();
     this.loading.clear();
@@ -165,42 +289,68 @@ export class AssetCache {
   private async load(id: string): Promise<LoadedAsset> {
     const asset = this.index.get(id);
     if (!asset) throw new Error(`No asset "${id}" in the library`);
-    let loaded: LoadedAsset;
-    if (asset.kind === 'clip') {
-      const video = await loadVideo(assetUrl(this.root, asset.file));
-      const texture = new THREE.VideoTexture(video);
-      texture.minFilter = THREE.LinearFilter;
-      texture.magFilter = THREE.LinearFilter;
-      texture.generateMipmaps = false;
-      const aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : asset.width / asset.height;
-      // A moving picture has no single depth map: clips play flat.
-      loaded = { asset, texture, depth: null, video, aspect };
-    } else {
-      const file = assetUrl(this.root, asset.file);
-      const depthFile = asset.depth ? assetUrl(this.root, asset.depth) : undefined;
-      const [image, depthImage] = await Promise.all([
-        withTimeout(() => this.imageLoader(file), IMAGE_TIMEOUT_MS, `Image timed out: ${file}`),
-        depthFile === undefined
-          ? Promise.resolve(null)
-          : withTimeout(() => this.imageLoader(depthFile), IMAGE_TIMEOUT_MS, `Depth map timed out: ${depthFile}`).catch(
-              (error: unknown) => {
-                console.warn(`Depth map of "${id}" is not available; the shot plays flat`, error);
+
+    const controller = new AbortController();
+    this.active.set(id, controller);
+
+    try {
+      let loaded: LoadedAsset;
+      if (asset.kind === 'clip') {
+        const video = await loadVideo(assetUrl(this.root, asset.file));
+        const texture = new THREE.VideoTexture(video);
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.generateMipmaps = false;
+        const aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : asset.width / asset.height;
+        // A moving picture has no single depth map: clips play flat.
+        loaded = { asset, texture, depth: null, video, aspect };
+      } else {
+        const file = assetUrl(this.root, asset.file);
+        const depthFile = asset.depth ? assetUrl(this.root, asset.depth) : undefined;
+        const [image, depthImage] = await Promise.all([
+          withTimeout((signal) => this.imageLoader(file, signal), IMAGE_TIMEOUT_MS, `Image timed out: ${file}`, controller.signal),
+          depthFile === undefined
+            ? Promise.resolve(null)
+            : withTimeout(
+                (signal) => this.imageLoader(depthFile, signal),
+                DEPTH_TIMEOUT_MS,
+                `Depth map timed out: ${depthFile}`,
+                controller.signal,
+              ).catch((error: unknown) => {
+                // A called-back attempt is not a missing depth map; a dropped shot plays flat quietly.
+                if (!(error instanceof ReleasedWhileLoading)) {
+                  console.warn(`Depth map of "${id}" is not available; the shot plays flat`, error);
+                }
                 return null;
-              },
-            ),
-      ]);
-      const texture = imageTexture(image);
-      const depth = depthImage ? imageTexture(depthImage) : null;
-      loaded = { asset, texture, depth, video: null, aspect: image.naturalWidth / image.naturalHeight };
+              }),
+        ]).catch((error: unknown) => {
+          // When one half of a still fails, the other is not left waiting out its deadline.
+          controller.abort(error instanceof ReleasedWhileLoading ? error : new ReleasedWhileLoading(id));
+          throw error;
+        });
+        const texture = imageTexture(image);
+        const depth = depthImage ? imageTexture(depthImage) : null;
+        // A decoded image that reports no size still has the size the manifest promised.
+        const aspect =
+          image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : asset.width / asset.height;
+        loaded = { asset, texture, depth, video: null, aspect };
+      }
+
+      if (this.disposed || this.active.get(id) !== controller || !this.loading.has(id)) {
+        this.release(loaded);
+        throw new ReleasedWhileLoading(id);
+      }
+      this.prepare(loaded.texture);
+      if (loaded.depth) this.prepare(loaded.depth);
+      this.ready.set(id, loaded);
+      return loaded;
+    } finally {
+      if (this.active.get(id) === controller) this.active.delete(id);
     }
-    if (this.disposed || !this.loading.has(id)) {
-      this.release(loaded);
-      throw new ReleasedWhileLoading(id);
-    }
-    this.prepare(loaded.texture);
-    if (loaded.depth) this.prepare(loaded.depth);
-    this.ready.set(id, loaded);
-    return loaded;
+  }
+
+  private cancel(id: string): void {
+    this.active.get(id)?.abort(new ReleasedWhileLoading(id));
   }
 
   private release(loaded: LoadedAsset): void {
@@ -210,6 +360,7 @@ export class AssetCache {
   }
 }
 
+/** Thrown when the window dropped the asset (or the cache went away) while it was loading. */
 class ReleasedWhileLoading extends Error {
   constructor(id: string) {
     super(`Asset "${id}" was released while loading`);
