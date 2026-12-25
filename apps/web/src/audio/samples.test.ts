@@ -13,7 +13,7 @@ interface CatalogSound {
   license: string;
   attribution: string;
 }
-const catalog = JSON.parse(catalogJson) as { sounds: unknown };
+const catalog = JSON.parse(catalogJson) as { status: string; sounds: unknown };
 
 function catalogEntries(node: unknown): CatalogSound[] {
   if (Array.isArray(node)) return node.flatMap(catalogEntries);
@@ -45,6 +45,15 @@ describe('recordings', () => {
     expect(credits).toContain(`apps/web/public/sounds/${SAMPLES[id].file}`);
     expect(credits).toContain(SAMPLES[id].source);
     expect(credits).toContain(entry?.attribution);
+  });
+
+  it('has an up-to-date catalog status matching the connected recordings', () => {
+    expect(catalog.status).toBeTypeOf('string');
+    expect(catalog.status.toLowerCase()).not.toContain('not used by the app');
+    expect(catalog.status).toContain(String(SAMPLE_IDS.length));
+    for (const id of SAMPLE_IDS) {
+      expect(catalog.status).toContain(id);
+    }
   });
 });
 
