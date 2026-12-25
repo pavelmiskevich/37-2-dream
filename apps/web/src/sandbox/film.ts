@@ -5,6 +5,7 @@ import { createAudioEngine, unlockAudio, type AudioEngine } from '../audio';
 import { fetchLibrary, FilmPlayer, type FrameState } from '../film';
 import { devLibrary } from '../film/dev-library';
 import { fixtureFilm } from '../film/fixture';
+import { showSandboxError } from './error';
 import './film.css';
 
 /**
@@ -107,7 +108,9 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     return;
   }
   if (bench.autoplay) {
-    void player.play({ from: bench.from });
+    void player.play({ from: bench.from }).catch((error: unknown) => {
+      showSandboxError(error);
+    });
     return;
   }
 
@@ -153,7 +156,9 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
       .catch((error: unknown) => console.warn('Sound is not available; the film plays silent', error))
       .finally(() => {
         sleep.disabled = false;
-        void watch();
+        void watch().catch((error: unknown) => {
+          showSandboxError(error);
+        });
       });
   });
 }
