@@ -222,6 +222,7 @@ class CleanupOrphanStillsTest(unittest.TestCase):
             library = Path(tmp)
             stills = library / generate.STILLS_DIR
             stills.mkdir(parents=True)
+            (library / generate.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
             orphan = stills / "orphan.webp"
             tmp_file = library / "library.json999.tmp"
             orphan.write_bytes(b"data")
@@ -231,6 +232,119 @@ class CleanupOrphanStillsTest(unittest.TestCase):
             self.assertEqual(removed, ["library.json999.tmp", "stills/orphan.webp"])
             self.assertTrue(orphan.exists())
             self.assertTrue(tmp_file.exists())
+
+    def test_missing_manifest_with_existing_stills_preserves_files_and_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog_path = root / "prompts.json"
+            catalog_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "model": "m",
+                        "license": "Apache-2.0",
+                        "style": "style.",
+                        "scenes": [make_scene_dict("a"), make_scene_dict("existing")],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            library = root / "library"
+            stills = library / generate.STILLS_DIR
+            stills.mkdir(parents=True)
+            existing = stills / "existing.webp"
+            existing.write_bytes(b"keep-me")
+            lock_path = root / "gen.lock"
+
+            # Direct cleanup without manifest must not delete existing stills.
+            removed = generate.cleanup_orphan_stills(library, generate.empty_manifest())
+            self.assertEqual(removed, [])
+            self.assertTrue(existing.exists())
+
+            # Working run refuses and preserves existing stills.
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc = generate.main(
+                    [
+                        "--catalog",
+                        str(catalog_path),
+                        "--library",
+                        str(library),
+                        "--ids",
+                        "a",
+                        "--lock",
+                        str(lock_path),
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("library.json is missing", err_buf.getvalue())
+            self.assertIn("Restore library.json", err_buf.getvalue())
+            self.assertTrue(existing.exists())
+
+            # Dry-run also refuses and preserves existing stills.
+            dry_err = io.StringIO()
+            with contextlib.redirect_stderr(dry_err):
+                rc_dry = generate.main(
+                    [
+                        "--catalog",
+                        str(catalog_path),
+                        "--library",
+                        str(library),
+                        "--ids",
+                        "a",
+                        "--dry-run",
+                    ]
+                )
+            self.assertEqual(rc_dry, 1)
+            self.assertTrue(existing.exists())
+
+    def test_busy_lock_prevents_cleanup_of_active_generator_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog_path = root / "prompts.json"
+            catalog_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "model": "m",
+                        "license": "Apache-2.0",
+                        "style": "style.",
+                        "scenes": [make_scene_dict("in-progress")],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            library = root / "library"
+            stills = library / generate.STILLS_DIR
+            stills.mkdir(parents=True)
+            (library / generate.MANIFEST_NAME).write_text(
+                json.dumps(generate.empty_manifest()), encoding="utf-8"
+            )
+            in_progress = stills / "in-progress.webp"
+            still_tmp = stills / "in-progress.webp.tmp"
+            manifest_tmp = library / "library.json.tmp"
+            in_progress.write_bytes(b"new-still")
+            still_tmp.write_bytes(b"partial")
+            manifest_tmp.write_bytes(b"manifest-partial")
+            lock_path = root / "gen.lock"
+
+            err_buf = io.StringIO()
+            with thermal.FileLock(lock_path):
+                with contextlib.redirect_stderr(err_buf):
+                    rc = generate.main(
+                        [
+                            "--catalog",
+                            str(catalog_path),
+                            "--library",
+                            str(library),
+                            "--lock",
+                            str(lock_path),
+                        ]
+                    )
+            self.assertEqual(rc, thermal.EXIT_REFUSED)
+            self.assertTrue(in_progress.exists())
+            self.assertTrue(still_tmp.exists())
+            self.assertTrue(manifest_tmp.exists())
 
     def test_missing_library_dir_returns_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
