@@ -3,7 +3,7 @@
 // sensor while working and resting, and stop at abortAt.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +85,7 @@ function readLockRecord(lockPath) {
 }
 
 function inspectExistingLock(lockPath) {
+  let lastRecord = null;
   for (let attempt = 0; attempt < READ_RETRIES; attempt += 1) {
     let record;
     try {
@@ -93,12 +94,13 @@ function inspectExistingLock(lockPath) {
       if (error && error.code === 'ENOENT') return null;
       throw error;
     }
-    if (record.data !== null || record.ageMs >= EMPTY_LOCK_GRACE_MS || attempt === READ_RETRIES - 1) {
-      return record;
+    lastRecord = record;
+    if (record.data !== null || record.ageMs >= EMPTY_LOCK_GRACE_MS) {
+      return { ...record, pending: false };
     }
-    sleepSync(READ_RETRY_MS);
+    if (attempt < READ_RETRIES - 1) sleepSync(READ_RETRY_MS);
   }
-  return null;
+  return lastRecord === null ? null : { ...lastRecord, pending: true };
 }
 
 function recordIsLive(data, checkPid) {
@@ -117,13 +119,40 @@ function makeLockPayload(tool, token) {
   return `${JSON.stringify({ pid: process.pid, tool, token, startedAt: new Date().toISOString() })}\n`;
 }
 
-function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
-  const reclaimPath = path.join(path.dirname(lockPath), `${path.basename(lockPath)}.reclaim`);
+/**
+ * Write the complete payload to a unique staging file and atomically publish
+ * it to `targetPath` via hard link so no peer ever observes a partially
+ * written lock file.
+ */
+function publishLockFile(targetPath, payload, beforePublish) {
+  const tmpPath = path.join(
+    path.dirname(targetPath),
+    `${path.basename(targetPath)}.tmp.${process.pid}.${randomBytes(8).toString('hex')}`,
+  );
   let fd;
   try {
-    fd = openSync(reclaimPath, 'wx', 0o644);
-  } catch (error) {
-    if (!error || error.code !== 'EEXIST') throw error;
+    fd = openSync(tmpPath, 'wx', 0o644);
+    writeFileSync(fd, payload, 'utf8');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  try {
+    if (beforePublish) beforePublish();
+    try {
+      linkSync(tmpPath, targetPath);
+      return true;
+    } catch (error) {
+      if (error && error.code === 'EEXIST') return false;
+      throw error;
+    }
+  } finally {
+    tryUnlink(tmpPath);
+  }
+}
+
+function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
+  const reclaimPath = path.join(path.dirname(lockPath), `${path.basename(lockPath)}.reclaim`);
+  if (!publishLockFile(reclaimPath, makeLockPayload(tool, randomBytes(16).toString('hex')))) {
     let existing;
     try {
       existing = readLockRecord(reclaimPath);
@@ -132,6 +161,10 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
       return false;
     }
     if (recordIsLive(existing.data, checkPid) && existing.ageMs < RECLAIM_STALE_MS) {
+      sleepSync(READ_RETRY_MS);
+      return false;
+    }
+    if (existing.data === null && existing.ageMs < EMPTY_LOCK_GRACE_MS) {
       sleepSync(READ_RETRY_MS);
       return false;
     }
@@ -144,11 +177,6 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
   }
 
   try {
-    try {
-      writeFileSync(fd, makeLockPayload(tool, randomBytes(16).toString('hex')), 'utf8');
-    } finally {
-      closeSync(fd);
-    }
     let current;
     try {
       current = readLockRecord(lockPath);
@@ -157,6 +185,7 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
       throw error;
     }
     if (recordIsLive(current.data, checkPid)) return false;
+    if (current.data === null && current.ageMs < EMPTY_LOCK_GRACE_MS) return false;
     const sameToken = staleToken !== null && current.data !== null && current.data.token === staleToken;
     if (sameToken || current.raw === staleRaw) {
       tryUnlink(lockPath);
@@ -169,23 +198,27 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
 
 /**
  * Acquire the cross-language lock file shared with `tools/generation/thermal.py`.
- * Uses atomic `O_CREAT | O_EXCL` (`'wx'`) with a JSON `{pid, tool, token, startedAt}`
- * payload and race-free stale-lock reclamation via `<lock>.reclaim`.
+ * Stages a complete JSON `{pid, tool, token, startedAt}` payload and publishes
+ * it atomically via hard link (`linkSync`) without overwriting an existing lock.
+ * Stale-lock reclamation is coordinated via `<lock>.reclaim`.
  * @param {string} [lockPath]
- * @param {{ tool?: string, isPidAlive?: (pid: number) => boolean }} [options]
+ * @param {{ tool?: string, isPidAlive?: (pid: number) => boolean, beforePublish?: () => void }} [options]
  * @returns {{ path: string, token: string, release: () => void }}
  */
-export function acquireLock(lockPath = DEFAULT_LOCK, { tool = 'depth', isPidAlive: checkPid = isPidAlive } = {}) {
+export function acquireLock(
+  lockPath = DEFAULT_LOCK,
+  { tool = 'depth', isPidAlive: checkPid = isPidAlive, beforePublish } = {},
+) {
   mkdirSync(path.dirname(lockPath), { recursive: true });
   const token = randomBytes(16).toString('hex');
+  const payload = makeLockPayload(tool, token);
   for (let attempt = 0; attempt < LOCK_RETRIES; attempt += 1) {
-    let fd;
-    try {
-      fd = openSync(lockPath, 'wx', 0o644);
-    } catch (error) {
-      if (!error || error.code !== 'EEXIST') throw error;
+    if (!publishLockFile(lockPath, payload, beforePublish)) {
       const existing = inspectExistingLock(lockPath);
       if (existing === null) continue;
+      if (existing.pending) {
+        throw new LockHeldError(`another model process is initializing the lock file (${lockPath})`);
+      }
       if (recordIsLive(existing.data, checkPid)) {
         const ownerTool = typeof existing.data.tool === 'string' ? existing.data.tool : 'unknown';
         throw new LockHeldError(
@@ -196,14 +229,6 @@ export function acquireLock(lockPath = DEFAULT_LOCK, { tool = 'depth', isPidAliv
       tryReclaimLock(lockPath, existing.raw, staleToken, tool, checkPid);
       continue;
     }
-    try {
-      writeFileSync(fd, makeLockPayload(tool, token), 'utf8');
-    } catch (error) {
-      closeSync(fd);
-      tryUnlink(lockPath);
-      throw error;
-    }
-    closeSync(fd);
     let released = false;
     return {
       path: lockPath,
@@ -405,6 +430,7 @@ export class ThermalWatchdog {
     this.reason = reason;
     this.tripped = true;
     this.log(`[thermal] EMERGENCY STOP: ${reason}`);
+    if (this._controller.signal.aborted) return;
     const graceElapsed = await waitAbortable(this.killGraceSeconds * 1000, this.wait, this._controller.signal);
     if (graceElapsed && !this._controller.signal.aborted) {
       this.onKill(reason);
@@ -423,7 +449,8 @@ export class ThermalWatchdog {
       } catch {
         value = null;
       }
-      if (signal.aborted) return;
+      // Always finish processing a reading that already started, even if stop()
+      // aborted the loop while it was in flight.
       if (value === null) {
         failures += 1;
         if (failures >= this.maxSensorFailures) {
@@ -488,6 +515,8 @@ export async function runProtected(options, work) {
   } finally {
     await watchdog.stop();
   }
+  // Re-check after stop() drains any sensor read that was already in flight.
+  watchdog.check();
   const after = await read();
   if (after === null) {
     throw new ThermalAbortError('The temperature sensor stopped answering after work');

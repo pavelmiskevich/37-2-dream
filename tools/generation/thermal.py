@@ -298,11 +298,13 @@ def _read_lock_record(path: Path) -> tuple[str, dict[str, object] | None, float]
 class FileLock:
     """Exclusive cross-language lock file shared with tools/depth (Node.js).
 
-    Uses atomic ``O_CREAT | O_EXCL`` creation with a JSON payload containing
-    ``pid``, ``tool``, ``token`` and ``startedAt``. Stale lock files left by a
-    crashed process (dead PID or malformed/empty content) are reclaimed through
-    a ``<lock>.reclaim`` guard file so Python and Node stay in sync on both
-    Windows and Linux without native addons.
+    Writes a complete JSON payload containing ``pid``, ``tool``, ``token`` and
+    ``startedAt`` to a unique staging file and publishes it atomically via hard
+    link (``os.link``) so no peer ever observes a partially written lock file.
+    Stale lock files left by a crashed process (dead PID or malformed/empty
+    content past the grace period) are reclaimed through a ``<lock>.reclaim``
+    guard file so Python and Node stay in sync on both Windows and Linux
+    without native addons.
     """
 
     def __init__(
@@ -311,17 +313,19 @@ class FileLock:
         *,
         tool: str = "generate",
         is_pid_alive: Callable[[int], bool] = is_pid_alive,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         self.path = Path(path)
         self.tool = tool
         self._is_pid_alive = is_pid_alive
+        self._before_publish = before_publish
         self._token: str | None = None
 
     def _reclaim_path(self) -> Path:
         return self.path.with_name(f"{self.path.name}.reclaim")
 
-    def _write_payload(self, fd: int, token: str) -> None:
-        payload = (
+    def _make_payload(self, token: str) -> bytes:
+        return (
             json.dumps(
                 {
                     "pid": os.getpid(),
@@ -332,22 +336,53 @@ class FileLock:
             )
             + "\n"
         ).encode("utf-8")
+
+    def _write_all(self, fd: int, payload: bytes) -> None:
         view = memoryview(payload)
         written = 0
         while written < len(view):
             written += os.write(fd, view[written:])
 
-    def _inspect_existing(self) -> tuple[str, dict[str, object] | None] | None:
-        """Return ``(raw_text, parsed_record)`` or None if the lock vanished."""
+    def _publish_file(
+        self,
+        target: Path,
+        payload: bytes,
+        before_publish: Callable[[], None] | None = None,
+    ) -> bool:
+        """Stage ``payload`` in a sibling temp file and hard-link it to ``target``."""
+        tmp = target.with_name(f"{target.name}.tmp.{os.getpid()}.{secrets.token_hex(8)}")
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            try:
+                self._write_all(fd, payload)
+            finally:
+                os.close(fd)
+            if before_publish is not None:
+                before_publish()
+            try:
+                os.link(tmp, target)
+                return True
+            except FileExistsError:
+                return False
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _inspect_existing(self) -> tuple[str, dict[str, object] | None, bool] | None:
+        """Return ``(raw_text, parsed_record, pending)`` or None if the lock vanished."""
+        last: tuple[str, dict[str, object] | None] | None = None
         for attempt in range(_READ_RETRIES):
             try:
                 raw, data, age = _read_lock_record(self.path)
             except FileNotFoundError:
                 return None
-            if data is not None or age >= _EMPTY_LOCK_GRACE or attempt == _READ_RETRIES - 1:
-                return raw, data
-            time.sleep(_READ_RETRY_SLEEP)
-        return None
+            last = (raw, data)
+            if data is not None or age >= _EMPTY_LOCK_GRACE:
+                return raw, data, False
+            if attempt < _READ_RETRIES - 1:
+                time.sleep(_READ_RETRY_SLEEP)
+        if last is None:
+            return None
+        return last[0], last[1], True
 
     def _record_is_live(self, data: dict[str, object] | None) -> bool:
         if data is None:
@@ -357,14 +392,15 @@ class FileLock:
 
     def _try_reclaim(self, stale_raw: str, stale_token: object) -> bool:
         reclaim = self._reclaim_path()
-        try:
-            fd = os.open(reclaim, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
+        if not self._publish_file(reclaim, self._make_payload(secrets.token_hex(16))):
             try:
                 raw, data, age = _read_lock_record(reclaim)
             except FileNotFoundError:
                 return True
             if self._record_is_live(data) and age < _RECLAIM_STALE_SECONDS:
+                time.sleep(_READ_RETRY_SLEEP)
+                return False
+            if data is None and age < _EMPTY_LOCK_GRACE:
                 time.sleep(_READ_RETRY_SLEEP)
                 return False
             if age >= _RECLAIM_STALE_SECONDS or not self._record_is_live(data):
@@ -377,14 +413,12 @@ class FileLock:
 
         try:
             try:
-                self._write_payload(fd, secrets.token_hex(16))
-            finally:
-                os.close(fd)
-            try:
-                current_raw, current_data, _ = _read_lock_record(self.path)
+                current_raw, current_data, current_age = _read_lock_record(self.path)
             except FileNotFoundError:
                 return True
             if self._record_is_live(current_data):
+                return False
+            if current_data is None and current_age < _EMPTY_LOCK_GRACE:
                 return False
             same_token = stale_token is not None and current_data is not None and current_data.get("token") == stale_token
             if same_token or current_raw == stale_raw:
@@ -396,14 +430,17 @@ class FileLock:
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         token = secrets.token_hex(16)
+        payload = self._make_payload(token)
         for _ in range(_LOCK_RETRIES):
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-            except FileExistsError:
+            if not self._publish_file(self.path, payload, self._before_publish):
                 inspected = self._inspect_existing()
                 if inspected is None:
                     continue
-                raw, data = inspected
+                raw, data, pending = inspected
+                if pending:
+                    raise GuardRefused(
+                        f"another model process is initializing the lock file ({self.path})"
+                    )
                 if self._record_is_live(data):
                     assert data is not None
                     pid = data.get("pid")
@@ -415,13 +452,6 @@ class FileLock:
                 stale_token = data.get("token") if data is not None else None
                 self._try_reclaim(raw, stale_token)
                 continue
-            try:
-                self._write_payload(fd, token)
-            except BaseException:
-                os.close(fd)
-                self.path.unlink(missing_ok=True)
-                raise
-            os.close(fd)
             self._token = token
             return
         raise GuardRefused(f"another model process is already running (lock file {self.path})")
@@ -867,6 +897,18 @@ class ThermalGuard:
             raise
         finally:
             watchdog.stop()
+        try:
+            watchdog.check()
+        except ThermalAbort as exc:
+            self.log.write(
+                "abort",
+                frame=frame_id,
+                temp_before_c=before,
+                temp_peak_c=watchdog.peak if watchdog.peak is not None else "",
+                seconds=self.clock() - started,
+                note=str(exc),
+            )
+            raise
         seconds = self.clock() - started
         after = self.read()
         watchdog.note(after)

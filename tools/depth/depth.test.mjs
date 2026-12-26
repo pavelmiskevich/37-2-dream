@@ -343,3 +343,123 @@ test('acquireLock shares the lock with Python FileLock and recovers from a crash
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('runProtected processes an in-flight emergency reading when work finishes before poll resolves', async () => {
+  let readCount = 0;
+  let markReadStarted;
+  const secondReadStarted = new Promise((resolve) => {
+    markReadStarted = resolve;
+  });
+  let resolveSecondRead;
+  const secondReadValue = new Promise((resolve) => {
+    resolveSecondRead = resolve;
+  });
+
+  const runPromise = runProtected(
+    {
+      pauseAt: 80,
+      resumeAt: 70,
+      abortAt: 90,
+      pollSeconds: 0.01,
+      killGraceSeconds: 1.0,
+      read: async () => {
+        readCount += 1;
+        if (readCount === 1) return 70;
+        if (readCount === 2) {
+          markReadStarted();
+          return secondReadValue;
+        }
+        return 78;
+      },
+      onKill: () => {},
+      log: () => {},
+      errorLog: () => {},
+    },
+    async () => {
+      await secondReadStarted;
+      // Work finishes right after the second poll started, before it resolves with 92 C.
+      setImmediate(() => resolveSecondRead(92));
+      return 'should-abort';
+    },
+  );
+
+  await assert.rejects(runPromise, ThermalAbortError);
+  assert.equal(readCount, 2);
+});
+
+test('acquireLock refuses a fresh empty lock file instead of reclaiming it prematurely', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'dream-fresh-empty-lock-'));
+  try {
+    const lockPath = path.join(tmp, '.generate.lock');
+    writeFileSync(lockPath, '', 'utf8');
+    assert.throws(() => acquireLock(lockPath, { tool: 'depth' }), LockHeldError);
+    assert.equal(readFileSync(lockPath, 'utf8'), '');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('acquireLock prevents double acquisition when a peer wins before publish (Node <-> Python)', (t) => {
+  const python = findPython();
+  if (!python) {
+    t.skip('python is not installed');
+    return;
+  }
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'dream-race-lock-'));
+  try {
+    const lockPath = path.join(tmp, '.generate.lock');
+
+    // Direction 1: Node stages its lock, pauses before publish, Python wins the lock, Node must fail.
+    let pythonPid = null;
+    assert.throws(
+      () =>
+        acquireLock(lockPath, {
+          tool: 'depth',
+          beforePublish() {
+            const winScript = [
+              `import json, os, sys; sys.path.insert(0, ${JSON.stringify(GEN_DIR)})`,
+              'from pathlib import Path',
+              'import thermal',
+              `lock = thermal.FileLock(Path(${JSON.stringify(lockPath)}))`,
+              'lock.acquire()',
+              'print(os.getpid(), flush=True)',
+            ].join('; ');
+            // Keep the Python winner alive check via a mock alive PID stored in the lock file.
+            const res = spawnSync(python, ['-c', winScript], { encoding: 'utf8' });
+            assert.equal(res.status, 0, res.stderr);
+            pythonPid = Number(res.stdout.trim());
+          },
+          isPidAlive: (pid) => pid === pythonPid,
+        }),
+      LockHeldError,
+    );
+    assert.equal(JSON.parse(readFileSync(lockPath, 'utf8')).pid, pythonPid);
+    rmSync(lockPath, { force: true });
+
+    // Direction 2: Python stages its lock, pauses before publish, Node wins the lock, Python must fail.
+    const thermalUrl = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'thermal.mjs')).href;
+    const raceScript = [
+      `import json, subprocess, sys; sys.path.insert(0, ${JSON.stringify(GEN_DIR)})`,
+      'from pathlib import Path',
+      'import thermal',
+      `lock_path = Path(${JSON.stringify(lockPath)})`,
+      'winner = {}',
+      'def win_node():',
+      `    code = "import { acquireLock } from " + json.dumps(${JSON.stringify(thermalUrl)}) + "; const l = acquireLock(" + json.dumps(str(lock_path)) + ", { tool: 'depth' }); console.log(process.pid);"`,
+      `    res = subprocess.run([${JSON.stringify(process.execPath)}, "--input-type=module", "-e", code], capture_output=True, text=True, check=True)`,
+      '    winner["pid"] = int(res.stdout.strip())',
+      'lock = thermal.FileLock(lock_path, before_publish=win_node, is_pid_alive=lambda pid: pid == winner.get("pid"))',
+      'try:',
+      '    lock.acquire()',
+      '    sys.exit(0)',
+      'except thermal.GuardRefused:',
+      '    data = json.loads(lock_path.read_text(encoding="utf-8"))',
+      '    assert data["pid"] == winner["pid"]',
+      '    sys.exit(2)',
+    ].join('\n');
+    const race = spawnSync(python, ['-c', raceScript], { encoding: 'utf8' });
+    assert.equal(race.status, 2, race.stderr);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -694,6 +694,67 @@ class LockAndLogTest(unittest.TestCase):
                 data = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(data["pid"], os.getpid())
 
+    def test_fresh_empty_lock_file_is_not_reclaimed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            path.write_text("", encoding="utf-8")
+            with self.assertRaises(GuardRefused):
+                FileLock(path).acquire()
+            self.assertEqual(path.read_text(encoding="utf-8"), "")
+
+    def test_lock_publish_race_refuses_loser(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            winner = FileLock(path, tool="depth")
+
+            def publish_winner() -> None:
+                winner.acquire()
+
+            loser = FileLock(path, tool="generate", before_publish=publish_winner)
+            with self.assertRaises(GuardRefused):
+                loser.acquire()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["tool"], "depth")
+            winner.release()
+
+    def test_run_aborts_when_watchdog_trips_during_stop(self) -> None:
+        class LateTripWatchdog:
+            def __init__(self, _sensor, _limits) -> None:
+                self.peak: float | None = 70.0
+                self.tripped = False
+                self.reason: str | None = None
+
+            def note(self, value: float) -> None:
+                self.peak = value if self.peak is None else max(self.peak, value)
+
+            def start(self):
+                return self
+
+            def check(self) -> None:
+                if self.tripped:
+                    raise ThermalAbort(self.reason or "watchdog tripped")
+
+            def stop(self) -> None:
+                self.note(92.0)
+                self.reason = "92.0 C >= 90.0 C during frame"
+                self.tripped = True
+
+        clock = FakeClock()
+        log = ThermalLog(None, echo=None)
+        guard = ThermalGuard(
+            ScriptedSensor([70.0, 70.0, 78.0], clock=clock),
+            ThermalLimits(duty=0),
+            log,
+            clock=clock,
+            sleep=clock.sleep,
+            power=lambda: POWER_AC,
+            watchdog_factory=LateTripWatchdog,
+        )
+        with self.assertRaisesRegex(ThermalAbort, "92.0 C"):
+            guard.run("a", frame_taking(clock, 1.0))
+        self.assertEqual(events(log)[-1], "abort")
+        self.assertEqual(guard.frames_total, 0)
+
     def test_lock_shared_with_node_depth_tool(self) -> None:
         node = shutil.which("node")
         if node is None:
