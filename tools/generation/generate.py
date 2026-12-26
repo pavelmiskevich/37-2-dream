@@ -593,6 +593,15 @@ def save_webp(image: Any, path: Path, quality: int) -> None:
         raise
 
 
+def _manifest_registers(manifest_path: Path, asset_id: str) -> bool:
+    """True if ``library.json`` on disk already lists ``asset_id`` (best effort)."""
+    try:
+        assets = load_manifest(manifest_path)["assets"]
+    except (OSError, ValueError):
+        return False
+    return any(isinstance(a, dict) and a.get("id") == asset_id for a in assets)
+
+
 def commit_still(
     image: Any,
     scene: Scene,
@@ -618,7 +627,11 @@ def commit_still(
         )
         writer(manifest_path, manifest)
     except BaseException:
-        if not existed_before:
+        # The interrupt may land right after the manifest reached disk: ask the
+        # manifest itself. Deleting a frame it already registers would strand
+        # the entry, and existing_ids would skip the lost scene forever. If the
+        # manifest does not list the id, the commit never landed: undo the file.
+        if not existed_before and not _manifest_registers(manifest_path, scene.id):
             webp_path.unlink(missing_ok=True)
         raise
 

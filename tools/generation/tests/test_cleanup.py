@@ -176,6 +176,43 @@ class CommitStillTest(unittest.TestCase):
             self.assertTrue(webp_path.exists())
             self.assertEqual(webp_path.read_bytes(), b"updated-webp")
 
+    def test_keeps_registered_webp_on_interrupt_right_after_manifest_write(self) -> None:
+        catalog = make_catalog("a")
+        scene = catalog.scenes[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            manifest_path = library / generate.MANIFEST_NAME
+            webp_path = library / generate.STILLS_DIR / "a.webp"
+
+            def fake_saver(_image: object, path: Path, _quality: int) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"new-webp")
+
+            def committed_then_interrupt(path: Path, data: object) -> None:
+                generate.write_json_atomic(path, data)  # manifest lands on disk
+                raise KeyboardInterrupt  # Ctrl+C right after the write
+
+            with self.assertRaises(KeyboardInterrupt):
+                generate.commit_still(
+                    FakeImage(),
+                    scene,
+                    catalog,
+                    library,
+                    manifest_path,
+                    width=1280,
+                    height=720,
+                    quality=82,
+                    source="local-laptop",
+                    saver=fake_saver,
+                    writer=committed_then_interrupt,
+                )
+            self.assertTrue(webp_path.exists())
+            self.assertEqual(webp_path.read_bytes(), b"new-webp")
+            manifest = generate.load_manifest(manifest_path)
+            self.assertEqual([a["id"] for a in manifest["assets"]], ["a"])
+            # A registered frame must not be wiped by the cleanup of the next run.
+            self.assertEqual(generate.cleanup_orphan_stills(library, manifest), [])
+
 
 class CleanupOrphanStillsTest(unittest.TestCase):
     def test_removes_orphan_webp_and_tmp_keeps_registered_and_unblocks_existing_ids(self) -> None:
