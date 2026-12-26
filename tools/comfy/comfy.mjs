@@ -344,6 +344,8 @@ export function importResults(
     convertClip: runConvertClip = convertClip,
     writeManifest = writeJsonAtomic,
     writeCatalog = writeTextAtomic,
+    rename = renameSync,
+    remove = rmSync,
   } = {},
 ) {
   if (opts.positionals.length === 0) throw new Error('import: name the accepted results, e.g. yard-day-dandelions_1320104');
@@ -395,10 +397,13 @@ export function importResults(
 
   // Phase 2: convert into a temporary directory on the same filesystem as the library.
   const stageDir = mkdtempSync(join(opts.library, '.comfy-import-'));
+  const stagedDir = join(stageDir, 'staged');
   const backupDir = join(stageDir, 'backup');
+  let preserveBackups = false;
+  const formatErr = (err) => (err instanceof Error ? err.message : String(err));
   try {
     for (const item of plan) {
-      const stagePath = join(stageDir, 'staged', item.dstRel);
+      const stagePath = join(stagedDir, item.dstRel);
       mkdirSync(dirname(stagePath), { recursive: true });
       item.stagePath = stagePath;
       if (item.job.kind === 'still') {
@@ -422,11 +427,11 @@ export function importResults(
         if (existsSync(item.dstPath)) {
           const backup = join(backupDir, item.dstRel);
           mkdirSync(dirname(backup), { recursive: true });
-          renameSync(item.dstPath, backup);
+          rename(item.dstPath, backup);
           committedMedia.push({ dst: item.dstPath, backup });
-          renameSync(item.stagePath, item.dstPath);
+          rename(item.stagePath, item.dstPath);
         } else {
-          renameSync(item.stagePath, item.dstPath);
+          rename(item.stagePath, item.dstPath);
           committedMedia.push({ dst: item.dstPath, backup: null });
         }
       }
@@ -437,35 +442,51 @@ export function importResults(
         catalogWritten = true;
       }
     } catch (error) {
+      const rollbackErrors = [];
       if (catalogWritten) {
         try {
           writeTextAtomic(catalogPath, catalogBefore);
-        } catch {
-          // Keep throwing the original commit error.
+        } catch (rollbackError) {
+          rollbackErrors.push(`catalog rollback failed: ${formatErr(rollbackError)}`);
         }
       }
       if (manifestWritten) {
         try {
           writeTextAtomic(manifestPath, manifestBeforeText);
-        } catch {
-          // Keep throwing the original commit error.
+        } catch (rollbackError) {
+          rollbackErrors.push(`manifest rollback failed: ${formatErr(rollbackError)}`);
         }
       }
       for (const { dst, backup } of [...committedMedia].reverse()) {
         try {
           if (backup) {
-            if (existsSync(backup)) renameSync(backup, dst);
+            if (existsSync(backup)) rename(backup, dst);
           } else {
-            rmSync(dst, { force: true });
+            remove(dst, { force: true });
           }
-        } catch {
-          // Keep throwing the original commit error.
+        } catch (rollbackError) {
+          if (backup) {
+            rollbackErrors.push(`restore ${dst} from ${backup} failed: ${formatErr(rollbackError)}`);
+            if (existsSync(backup)) preserveBackups = true;
+          } else {
+            rollbackErrors.push(`remove ${dst} failed: ${formatErr(rollbackError)}`);
+          }
         }
+      }
+      if (rollbackErrors.length > 0) {
+        const backupNote = preserveBackups ? ` Original backups were kept in ${backupDir}` : '';
+        throw new Error(`${formatErr(error)}; rollback incomplete: ${rollbackErrors.join('; ')}.${backupNote}`, {
+          cause: error,
+        });
       }
       throw error;
     }
   } finally {
-    rmSync(stageDir, { recursive: true, force: true });
+    if (preserveBackups) {
+      rmSync(stagedDir, { recursive: true, force: true });
+    } else {
+      rmSync(stageDir, { recursive: true, force: true });
+    }
   }
 
   let hasStills = false;

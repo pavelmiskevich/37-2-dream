@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -513,6 +513,50 @@ describe('importResults consistency (#163)', () => {
       assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
       assert.equal(readFileSync(f.catalogPath, 'utf8'), beforeCatalog);
       assert.deepEqual(f.noStageDirs(), []);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('preserves backup directory and reports both errors when rollback rename fails', () => {
+    const f = makeFixture();
+    try {
+      const beforeManifest = readFileSync(f.manifestPath, 'utf8');
+      f.writeResult('yard-base_111', stillJob('yard-base', 111), 'replacement-still');
+      f.writeResult('clip-new_2002', clipJob('clip-new', 2002), 'new-clip');
+
+      let failedBackupPath = null;
+      assert.throws(
+        () =>
+          importResults(
+            { library: f.lib, out: f.out, positionals: ['yard-base_111', 'clip-new_2002'] },
+            f.fakeDeps({
+              writeCatalog: () => {
+                throw new Error('catalog write failed');
+              },
+              rename: (src, dst) => {
+                if (src.includes('.comfy-import-') && src.includes('backup') && dst.endsWith('yard-base.webp')) {
+                  failedBackupPath = src;
+                  throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+                }
+                renameSync(src, dst);
+              },
+            }),
+          ),
+        (error) => {
+          assert.match(error.message, /catalog write failed/);
+          assert.match(error.message, /EBUSY/);
+          assert.ok(failedBackupPath && error.message.includes(failedBackupPath), error.message);
+          return true;
+        },
+      );
+
+      assert.equal(readFileSync(f.manifestPath, 'utf8'), beforeManifest);
+      const stageDirs = f.noStageDirs();
+      assert.equal(stageDirs.length, 1);
+      const keptStage = join(f.lib, stageDirs[0]);
+      assert.equal(existsSync(join(keptStage, 'staged')), false);
+      assert.equal(readFileSync(join(keptStage, 'backup/stills/yard-base.webp'), 'utf8'), 'orig-still');
     } finally {
       f.cleanup();
     }
