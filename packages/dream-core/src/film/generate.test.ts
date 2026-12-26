@@ -561,4 +561,23 @@ describe('generateFilm: manifest validation (#89)', () => {
     );
     expect(withFittingScare.pick({ shotIndex: 0, role: 'scare', ms: 200 }).id).toBe(scareStill.id);
   });
+
+  it('never marks or hits an ordinary frame cast into a scare beat', () => {
+    // When every scare is a clip shorter than any scare beat (100–300 ms), the
+    // edit has no scare to cast: ordinary frames fill the beats, but none of
+    // them becomes a scare and the stinger never fires (beats.ts: a scare is
+    // never faked with an ordinary frame).
+    const tooShortScares = TEST_LIBRARY.assets
+      .filter((asset) => asset.tags.mood === 'scare')
+      .map((asset) => ({ ...asset, kind: 'clip' as const, file: `clips/${asset.id}.mp4`, duration: 0.05 }));
+    const ordinary = TEST_LIBRARY.assets.filter((asset) => asset.tags.mood !== 'scare');
+    const library: LibraryManifest = { version: 1, assets: [...ordinary, ...tooShortScares] };
+    // The same seed on the original library does have scares: the beats exist.
+    expect(generateFilm(SNAPSHOT_SEEDS[0]!, 'long', TEST_LIBRARY).shots.some((shot) => shot.scare)).toBe(true);
+    for (const seed of SNAPSHOT_SEEDS) {
+      const film = generateFilm(seed, 'long', library);
+      for (const shot of film.shots) expect(shot.scare).toBe(assetOf(shot).tags.mood === 'scare');
+      expect(film.sounds.some((cue) => cue.sound === 'stinger')).toBe(false);
+    }
+  });
 });

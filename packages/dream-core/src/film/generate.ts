@@ -138,7 +138,11 @@ export const generateFilm: GenerateFilm = (seed: DreamSeed, length: DreamLength,
     if (asset.kind === 'clip' && asset.duration !== undefined && shotIndex < firstHeight) {
       firstHeight -= holdClip(timed, shotIndex, clipHoldMs(shot.beat.role, asset.duration), asset.duration * 1000, firstHeight);
     }
-    planned.push({ start: shot.start, duration: shot.ms, asset, scare: shot.beat.role === 'scare', beat: shot.beat });
+    // A scare beat with no scare asset to fit it (all scare clips too short) is
+    // filled by an ordinary frame — and stays ordinary: a scare is never faked
+    // with an ordinary frame, in the montage and in the sound alike.
+    const scare = shot.beat.role === 'scare' && asset.tags.mood === 'scare';
+    planned.push({ start: shot.start, duration: shot.ms, asset, scare, beat: shot.beat });
   }
 
   // Camera, look and cuts: each shot from its own stream.
