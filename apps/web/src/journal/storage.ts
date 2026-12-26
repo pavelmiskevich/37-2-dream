@@ -38,7 +38,7 @@ export interface DreamJournal<S extends SeededSummary = SeededSummary> {
   /** Seeds of the last `count` dreams, oldest first. */
   recentSeeds(count: number): DreamSeed[];
   /** Records a dream and returns its entry, numbered, even if it could not be saved. */
-  record(summary: S, date: Date): JournalEntry<S>;
+  record(summary: S, date: Date): Promise<JournalEntry<S>>;
 }
 
 export const JOURNAL_STORAGE_KEY = '37.2-dream/journal/v1';
@@ -235,18 +235,70 @@ export interface DreamJournalOptions {
 }
 
 /**
- * Coordinates concurrent synchronous `localStorage` writes across tabs using
- * per-write claim keys (`${key}:claim:<token>`) for distinct sequential
- * numbering and independent entry keys (`${key}:entry:<token>`) for each new
- * record so one tab can never overwrite another tab's record with a stale
- * array snapshot.
- *
- * Legacy array entries stored under `${key}` (e.g. v1.2) are merged on read
- * and never rewritten; they are only removed once at least `limit` newer
- * independent entries supersede every legacy entry.
- *
- * Without an inter-process mutex/CAS in `localStorage`, simultaneous claims
- * rely on monotonic `order` + token tie-breaking and a 30s claim TTL.
+ * In browsers without Web Locks (e.g. plain HTTP), a readwrite transaction
+ * on the same store serializes tabs. No journal data is written to IndexedDB.
+ * Run the synchronous localStorage update while the transaction is active.
+ */
+function withTransaction<T>(key: string, write: () => T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(key, 1);
+    let finished = false;
+    const fail = () => {
+      finished = true;
+      reject(new Error('Journal transaction unavailable'));
+    };
+    open.onblocked = open.onerror = fail;
+    open.onupgradeneeded = () => open.result.createObjectStore('writers');
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        if (finished) return;
+        const tx = db.transaction('writers', 'readwrite');
+        tx.onabort = fail;
+        const request = tx.objectStore('writers').get(key);
+        request.onsuccess = () => {
+          if (finished) return;
+          try {
+            resolve(write());
+          } catch (error) {
+            reject(error);
+          }
+        };
+      } catch {
+        fail();
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+/** Serialize the entire read/number/store operation, including the first read. */
+async function withJournalLock<T>(key: string, write: () => T): Promise<T> {
+  let started = false;
+  const commit = () => {
+    started = true;
+    return write();
+  };
+  try {
+    if (globalThis.navigator?.locks) return await navigator.locks.request(key, commit);
+  } catch (error) {
+    // A failed write must never be retried as a second dream.
+    if (started) throw error;
+  }
+  try {
+    if (typeof indexedDB !== 'undefined') return await withTransaction(key, commit);
+  } catch (error) {
+    if (started) throw error;
+  }
+  // If coordination is blocked, keep the independent entries and best-effort
+  // claim ordering. The viewer still gets a card even without storage.
+  return write();
+}
+
+/**
+ * Each new record has its own key. Legacy arrays are only removed once
+ * every legacy entry has been superseded by at least limit newer entries.
  */
 export function createDreamJournal<S extends SeededSummary = SeededSummary>(
   storage: () => Storage | null = browserStorage,
@@ -351,68 +403,70 @@ export function createDreamJournal<S extends SeededSummary = SeededSummary>(
     }
   };
 
+  const record = (summary: S, date: Date): JournalEntry<S> => {
+    const isoDate = date.toISOString();
+    const store = getStorage(storage);
+    if (!store) {
+      return { number: 1, seed: summary.seed, date: isoDate, summary };
+    }
+
+    const now = Date.now();
+    const initialEntries = readMergedWithTokens(store).entries;
+    const initialBase = nextNumberOf(initialEntries);
+    const activeBefore = readActiveClaims(store, now);
+    const order = activeBefore.reduce((max, claim) => Math.max(max, claim.order), 0) + 1;
+    const token = createToken(now);
+    const claimKey = `${claimPrefix}${token}`;
+    const ownClaim: ActiveClaim = { token, order, base: initialBase, createdAt: now };
+
+    if (!safeSetItem(store, claimKey, JSON.stringify({ order, base: initialBase, createdAt: now }))) {
+      return { number: initialBase, seed: summary.seed, date: isoDate, summary };
+    }
+
+    const { entries: existingEntries, bufferedTokens } = readMergedWithTokens(store);
+    const currentBase = nextNumberOf(existingEntries);
+    const activeClaims = readActiveClaims(store, now);
+    const pendingClaims = activeClaims.filter(
+      (claim) => claim.token === token || !bufferedTokens.has(claim.token),
+    );
+    if (!pendingClaims.some((claim) => claim.token === token)) {
+      pendingClaims.push(ownClaim);
+    }
+    pendingClaims.sort(compareClaims);
+
+    const reserved = new Set(existingEntries.map((entry) => entry.number));
+    let assignedNumber = initialBase;
+    for (const claim of pendingClaims) {
+      let candidate = claim.base ?? currentBase;
+      while (reserved.has(candidate)) candidate += 1;
+      reserved.add(candidate);
+      if (claim.token === token) {
+        assignedNumber = candidate;
+        break;
+      }
+    }
+
+    const entry: JournalEntry<S> = {
+      number: assignedNumber,
+      seed: summary.seed,
+      date: isoDate,
+      summary,
+    };
+    const entryKey = `${entryPrefix}${token}`;
+    if (!safeSetItem(store, entryKey, JSON.stringify({ ...entry, token }))) {
+      safeRemoveItem(store, claimKey);
+      return entry;
+    }
+
+    safeRemoveItem(store, claimKey);
+    prune(store, now);
+    return entry;
+  };
+
   return {
     entries: read,
     nextNumber: () => nextNumberOf(read()),
     recentSeeds: (count) => (count > 0 ? read().slice(-count).map((entry) => entry.seed) : []),
-    record(summary, date) {
-      const isoDate = date.toISOString();
-      const store = getStorage(storage);
-      if (!store) {
-        return { number: 1, seed: summary.seed, date: isoDate, summary };
-      }
-
-      const now = Date.now();
-      const initialEntries = readMergedWithTokens(store).entries;
-      const initialBase = nextNumberOf(initialEntries);
-      const activeBefore = readActiveClaims(store, now);
-      const order = activeBefore.reduce((max, claim) => Math.max(max, claim.order), 0) + 1;
-      const token = createToken(now);
-      const claimKey = `${claimPrefix}${token}`;
-      const ownClaim: ActiveClaim = { token, order, base: initialBase, createdAt: now };
-
-      if (!safeSetItem(store, claimKey, JSON.stringify({ order, base: initialBase, createdAt: now }))) {
-        return { number: initialBase, seed: summary.seed, date: isoDate, summary };
-      }
-
-      const { entries: existingEntries, bufferedTokens } = readMergedWithTokens(store);
-      const currentBase = nextNumberOf(existingEntries);
-      const activeClaims = readActiveClaims(store, now);
-      const pendingClaims = activeClaims.filter(
-        (claim) => claim.token === token || !bufferedTokens.has(claim.token),
-      );
-      if (!pendingClaims.some((claim) => claim.token === token)) {
-        pendingClaims.push(ownClaim);
-      }
-      pendingClaims.sort(compareClaims);
-
-      const reserved = new Set(existingEntries.map((entry) => entry.number));
-      let assignedNumber = initialBase;
-      for (const claim of pendingClaims) {
-        let candidate = claim.base ?? currentBase;
-        while (reserved.has(candidate)) candidate += 1;
-        reserved.add(candidate);
-        if (claim.token === token) {
-          assignedNumber = candidate;
-          break;
-        }
-      }
-
-      const entry: JournalEntry<S> = {
-        number: assignedNumber,
-        seed: summary.seed,
-        date: isoDate,
-        summary,
-      };
-      const entryKey = `${entryPrefix}${token}`;
-      if (!safeSetItem(store, entryKey, JSON.stringify({ ...entry, token }))) {
-        safeRemoveItem(store, claimKey);
-        return entry;
-      }
-
-      safeRemoveItem(store, claimKey);
-      prune(store, now);
-      return entry;
-    },
+    record: (summary, date) => withJournalLock(key, () => record(summary, date)),
   };
 }
