@@ -140,12 +140,17 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     player.settings = { noFlash: noFlash.checked };
     audio?.dispose();
     audio = context ? createAudioEngine(context, { seed: film.seed }) : null;
-    await player.play({ audio, from: bench.from });
+    let finished = false;
+    try {
+      await player.play({ audio, from: bench.from });
+      finished = true;
+    } finally {
+      audio?.dispose(finished ? 2 : 0.5);
+      audio = null;
+    }
     // Awake: the bench offers the same dream again.
     sleep.textContent = 'Уснуть снова';
     title.textContent = 'Ничего страшного. Просто приснилось.';
-    audio?.dispose(2);
-    audio = null;
     gate.hidden = false;
   };
   sleep.addEventListener('click', () => {
