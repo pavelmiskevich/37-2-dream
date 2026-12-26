@@ -22,7 +22,6 @@ const LOCK_RETRIES = 8;
 const READ_RETRIES = 5;
 const READ_RETRY_MS = 50;
 const EMPTY_LOCK_GRACE_MS = 2000;
-const RECLAIM_STALE_MS = 5000;
 
 const WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
@@ -150,7 +149,8 @@ function publishLockFile(targetPath, payload, beforePublish) {
   }
 }
 
-function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
+function tryReclaimLock(lockPath, staleRaw, tool, checkPid, depth = 0) {
+  if (depth >= LOCK_RETRIES) return false;
   const reclaimPath = path.join(path.dirname(lockPath), `${path.basename(lockPath)}.reclaim`);
   if (!publishLockFile(reclaimPath, makeLockPayload(tool, randomBytes(16).toString('hex')))) {
     let existing;
@@ -160,20 +160,13 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
       if (readError && readError.code === 'ENOENT') return true;
       return false;
     }
-    if (recordIsLive(existing.data, checkPid) && existing.ageMs < RECLAIM_STALE_MS) {
+    // A live reclaimer may be suspended between checking and unlinking.
+    // Serialize recovery of an abandoned guard just like the primary lock.
+    if (recordIsLive(existing.data, checkPid) || (existing.data === null && existing.ageMs < EMPTY_LOCK_GRACE_MS)) {
       sleepSync(READ_RETRY_MS);
       return false;
     }
-    if (existing.data === null && existing.ageMs < EMPTY_LOCK_GRACE_MS) {
-      sleepSync(READ_RETRY_MS);
-      return false;
-    }
-    try {
-      tryUnlink(reclaimPath);
-    } catch {
-      return false;
-    }
-    return true;
+    return tryReclaimLock(reclaimPath, existing.raw, tool, checkPid, depth + 1);
   }
 
   try {
@@ -186,10 +179,7 @@ function tryReclaimLock(lockPath, staleRaw, staleToken, tool, checkPid) {
     }
     if (recordIsLive(current.data, checkPid)) return false;
     if (current.data === null && current.ageMs < EMPTY_LOCK_GRACE_MS) return false;
-    const sameToken = staleToken !== null && current.data !== null && current.data.token === staleToken;
-    if (sameToken || current.raw === staleRaw) {
-      tryUnlink(lockPath);
-    }
+    if (current.raw === staleRaw) tryUnlink(lockPath);
     return true;
   } finally {
     tryUnlink(reclaimPath);
@@ -225,8 +215,7 @@ export function acquireLock(
           `another model process is already running (lock file ${lockPath}, pid=${existing.data.pid}, tool=${ownerTool})`,
         );
       }
-      const staleToken = existing.data !== null && existing.data.token !== undefined ? existing.data.token : null;
-      tryReclaimLock(lockPath, existing.raw, staleToken, tool, checkPid);
+      tryReclaimLock(lockPath, existing.raw, tool, checkPid);
       continue;
     }
     let released = false;

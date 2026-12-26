@@ -235,7 +235,6 @@ _LOCK_RETRIES = 8
 _READ_RETRIES = 5
 _READ_RETRY_SLEEP = 0.05
 _EMPTY_LOCK_GRACE = 2.0
-_RECLAIM_STALE_SECONDS = 5.0
 
 
 def is_pid_alive(pid: int) -> bool:
@@ -321,9 +320,6 @@ class FileLock:
         self._before_publish = before_publish
         self._token: str | None = None
 
-    def _reclaim_path(self) -> Path:
-        return self.path.with_name(f"{self.path.name}.reclaim")
-
     def _make_payload(self, token: str) -> bytes:
         return (
             json.dumps(
@@ -390,39 +386,33 @@ class FileLock:
         pid = data.get("pid")
         return isinstance(pid, int) and not isinstance(pid, bool) and self._is_pid_alive(pid)
 
-    def _try_reclaim(self, stale_raw: str, stale_token: object) -> bool:
-        reclaim = self._reclaim_path()
+    def _try_reclaim(self, path: Path, stale_raw: str, depth: int = 0) -> bool:
+        if depth >= _LOCK_RETRIES:
+            return False
+        reclaim = path.with_name(f"{path.name}.reclaim")
         if not self._publish_file(reclaim, self._make_payload(secrets.token_hex(16))):
             try:
                 raw, data, age = _read_lock_record(reclaim)
             except FileNotFoundError:
                 return True
-            if self._record_is_live(data) and age < _RECLAIM_STALE_SECONDS:
+            # A live reclaimer can be paused indefinitely before unlinking.
+            # Protect removal of a dead guard against competing reclaimers too.
+            if self._record_is_live(data) or (data is None and age < _EMPTY_LOCK_GRACE):
                 time.sleep(_READ_RETRY_SLEEP)
                 return False
-            if data is None and age < _EMPTY_LOCK_GRACE:
-                time.sleep(_READ_RETRY_SLEEP)
-                return False
-            if age >= _RECLAIM_STALE_SECONDS or not self._record_is_live(data):
-                try:
-                    if not raw or not self._record_is_live(data) or age >= _RECLAIM_STALE_SECONDS:
-                        reclaim.unlink(missing_ok=True)
-                except OSError:
-                    return False
-            return True
+            return self._try_reclaim(reclaim, raw, depth + 1)
 
         try:
             try:
-                current_raw, current_data, current_age = _read_lock_record(self.path)
+                current_raw, current_data, current_age = _read_lock_record(path)
             except FileNotFoundError:
                 return True
             if self._record_is_live(current_data):
                 return False
             if current_data is None and current_age < _EMPTY_LOCK_GRACE:
                 return False
-            same_token = stale_token is not None and current_data is not None and current_data.get("token") == stale_token
-            if same_token or current_raw == stale_raw:
-                self.path.unlink(missing_ok=True)
+            if current_raw == stale_raw:
+                path.unlink(missing_ok=True)
             return True
         finally:
             reclaim.unlink(missing_ok=True)
@@ -449,8 +439,7 @@ class FileLock:
                         f"another model process is already running "
                         f"(lock file {self.path}, pid={pid}, tool={owner_tool})"
                     )
-                stale_token = data.get("token") if data is not None else None
-                self._try_reclaim(raw, stale_token)
+                self._try_reclaim(self.path, raw)
                 continue
             self._token = token
             return

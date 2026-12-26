@@ -1,7 +1,7 @@
 // Run with `node --test` in tools/depth: no model, no network.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -385,6 +385,28 @@ test('runProtected processes an in-flight emergency reading when work finishes b
 
   await assert.rejects(runPromise, ThermalAbortError);
   assert.equal(readCount, 2);
+});
+
+test('an old live reclaim guard is exclusive, but a dead guard can be recovered', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'dream-reclaim-'));
+  try {
+    const file = path.join(tmp, 'gen.lock');
+    const guard = file + '.reclaim';
+    const stale = JSON.stringify({ pid: 11 });
+    const owner = JSON.stringify({ pid: 22 });
+    writeFileSync(file, stale);
+    writeFileSync(guard, owner);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(guard, old, old);
+    assert.throws(() => acquireLock(file, { isPidAlive: (pid) => pid === 22 }), LockHeldError);
+    assert.equal(readFileSync(file, 'utf8'), stale);
+    assert.equal(readFileSync(guard, 'utf8'), owner);
+    const lock = acquireLock(file, { isPidAlive: () => false });
+    lock.release();
+    assert.deepEqual(readdirSync(tmp), []);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('acquireLock refuses a fresh empty lock file instead of reclaiming it prematurely', () => {

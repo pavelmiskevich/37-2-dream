@@ -684,6 +684,24 @@ class LockAndLogTest(unittest.TestCase):
                 self.assertEqual(data["pid"], os.getpid())
             self.assertFalse(path.exists())
 
+    def test_old_live_reclaimer_is_exclusive_until_it_exits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gen.lock"
+            guard = Path(tmp) / "gen.lock.reclaim"
+            stale = json.dumps({"pid": 11})
+            owner = json.dumps({"pid": 22})
+            path.write_text(stale, encoding="utf-8")
+            guard.write_text(owner, encoding="utf-8")
+            old = time.time() - 60
+            os.utime(guard, (old, old))
+            with self.assertRaises(GuardRefused):
+                FileLock(path, is_pid_alive=lambda pid: pid == 22).acquire()
+            self.assertEqual(path.read_text(encoding="utf-8"), stale)
+            self.assertEqual(guard.read_text(encoding="utf-8"), owner)
+            with FileLock(path, is_pid_alive=lambda _: False):
+                self.assertTrue(path.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_empty_legacy_lock_file_is_reclaimed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gen.lock"
