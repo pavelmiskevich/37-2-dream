@@ -153,6 +153,63 @@ describe('cross-tab numbering', () => {
     expect(journal.entries()).toEqual([entry]);
     expect(request).toHaveBeenCalledOnce();
   });
+
+  it('falls back once when IndexedDB open fails', async () => {
+    const shared = memoryStorage();
+    const open = { onerror: () => {} };
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('indexedDB', { open: () => open });
+    const journal = createDreamJournal(() => shared);
+    const pending = journal.record(summaryOf(0), date);
+    await Promise.resolve();
+    open.onerror();
+    const entry = await pending;
+    expect(journal.entries()).toEqual([entry]);
+    expect(entryKeys(shared)).toHaveLength(1);
+  });
+
+  it('ignores a late IndexedDB open success after open.onblocked', async () => {
+    const shared = memoryStorage();
+    const transaction = vi.fn();
+    const close = vi.fn();
+    const open = {
+      result: { transaction, close },
+      onblocked: () => {},
+      onsuccess: () => {},
+    };
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('indexedDB', { open: () => open });
+    const journal = createDreamJournal(() => shared);
+    const pending = journal.record(summaryOf(0), date);
+    await Promise.resolve();
+    open.onblocked();
+    const entry = await pending;
+    open.onsuccess();
+    expect(close).toHaveBeenCalledOnce();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(journal.entries()).toEqual([entry]);
+    expect(entryKeys(shared)).toHaveLength(1);
+  });
+
+  it('ignores a late request success after IndexedDB transaction abort', async () => {
+    const shared = memoryStorage();
+    const gate = { onsuccess: () => {} };
+    const tx = { onabort: () => {}, objectStore: () => ({ get: () => gate }) };
+    const close = vi.fn();
+    const open = { result: { transaction: vi.fn(() => tx), close }, onsuccess: () => {} };
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('indexedDB', { open: () => open });
+    const journal = createDreamJournal(() => shared);
+    const pending = journal.record(summaryOf(0), date);
+    await Promise.resolve();
+    open.onsuccess();
+    tx.onabort();
+    const entry = await pending;
+    gate.onsuccess();
+    expect(close).toHaveBeenCalledOnce();
+    expect(journal.entries()).toEqual([entry]);
+    expect(entryKeys(shared)).toHaveLength(1);
+  });
 });
 
 describe('createDreamJournal', () => {
