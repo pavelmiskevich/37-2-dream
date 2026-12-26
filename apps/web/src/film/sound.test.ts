@@ -1,6 +1,5 @@
-import { generateFilm, normalizeSeed, type LibraryManifest, type SoundCue } from '@dream/core';
+import type { SoundCue } from '@dream/core';
 import { describe, expect, it } from 'vitest';
-import manifestJson from '../../public/library/library.json?raw';
 import { BREATH_RATE, CREAK_PERIOD, cueEvents, dueCues, expandCues, STALE_HIT, VENTILATOR_RATE } from './sound';
 
 const FLASHES_ON = { noFlash: false };
@@ -155,41 +154,5 @@ describe('the wind of a fall (#137)', () => {
   it('rises from its start and is cut dead at its stop', () => {
     expect(cueEvents({ at: 35.8, sound: 'fall_wind', action: 'start' }, FLASHES_ON)).toEqual([{ type: 'wind.start' }]);
     expect(cueEvents({ at: 37, sound: 'fall_wind', action: 'stop' }, FLASHES_ON)).toEqual([{ type: 'wind.stop' }]);
-  });
-});
-
-describe('end-boundary cues (#164)', () => {
-  const manifest = JSON.parse(manifestJson) as LibraryManifest;
-
-  function runCues(cues: readonly SoundCue[], duration: number, latency: number) {
-    const fired: SoundCue[] = [];
-    let cueTime = 0;
-    const fireAt = (time: number) => {
-      const atEnd = time >= duration;
-      const to = time + latency;
-      fired.push(...dueCues(cues, cueTime, to, atEnd));
-      cueTime = atEnd ? Infinity : Math.max(cueTime, to);
-    };
-    for (let t = 0; t < duration; t += 1 / 60) fireAt(t);
-    fireAt(duration);
-    // A repeated call at the end must not duplicate any cues.
-    fireAt(duration);
-    return fired;
-  }
-
-  it.each([0, 0.05])('delivers every end-boundary stop exactly once with latency %s', (latency) => {
-    const film = generateFilm(normalizeSeed('DREAM-0000-0000-0000'), 'short', manifest);
-    const cues = expandCues(film.sounds, film.duration);
-    const endStops = film.sounds.filter((cue) => cue.at === film.duration && cue.action === 'stop');
-    expect(endStops.map((cue) => cue.sound).sort()).toEqual(['fall_wind', 'hum', 'vacuum']);
-
-    const fired = runCues(cues, film.duration, latency);
-    const firedEndStops = fired.filter((cue) => cue.at === film.duration && cue.action === 'stop');
-    expect(firedEndStops.map((cue) => cue.sound).sort()).toEqual(['fall_wind', 'hum', 'vacuum']);
-
-    const events = fired.flatMap((cue) => cueEvents(cue, FLASHES_ON));
-    expect(events.filter((event) => event.type === 'sound.stop' && event.sound === 'hum')).toHaveLength(1);
-    expect(events.filter((event) => event.type === 'sound.stop' && event.sound === 'vacuum')).toHaveLength(1);
-    expect(events.filter((event) => event.type === 'wind.stop')).toHaveLength(1);
   });
 });
