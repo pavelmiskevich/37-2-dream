@@ -1,5 +1,5 @@
 import { generateFilm, parseSeed, type DreamFilm, type DreamLength, type DreamSeed, type LibraryManifest } from '@dream/core';
-// The core's made-up test library: real ids and tags, so the bench cuts a real edit before #35 lands.
+// The core's test library: real ids and tags for `&library=fixture` (or when `/library/` is unavailable).
 import { TEST_LIBRARY } from '../../../../packages/dream-core/src/film/test-library';
 import { createAudioEngine, unlockAudio, type AudioEngine } from '../audio';
 import { fetchLibrary, FilmPlayer, type FrameState } from '../film';
@@ -10,15 +10,15 @@ import './film.css';
 /**
  * `?sandbox=film&seed=…&length=short|long` — the dream-film player on its
  * own, without the falling-asleep screen. «Уснуть» unlocks sound (D-010) and
- * plays the film cut by `generateFilm` (#37) over the library: the project
- * one (`/library/library.json`, #35) when it exists, otherwise the core's
- * test library pointed at the dev frames in `/film-fixture/`.
+ * plays the film cut by `generateFilm` over the project library
+ * (`/library/library.json`), falling back to the core's test library pointed
+ * at the lightweight frames in `/film-fixture/` if loading fails.
  *
  * Bench parameters: `&t=12.5` starts there; `&hold=1` freezes that moment
  * silently (screenshots); `&autoplay=1` plays at once without sound;
  * `&noflash=1` ticks «без вспышек»; `&hud=1` shows time, shot and FPS;
  * `&library=fixture` ignores `/library/`; `&film=fixture` plays the hand-cut
- * test film (`film/fixture.ts`: every kind of cut, a scare at 26.8 s).
+ * debug film (`film/fixture.ts`: every kind of cut on a fixed schedule, a scare at 26.8 s).
  */
 
 const DEFAULT_SEED = 'DREAM-8F72-A19C-37B2';
@@ -60,7 +60,7 @@ async function openLibrary(bench: BenchParams): Promise<{ manifest: LibraryManif
     try {
       return { manifest: await fetchLibrary(LIBRARY_ROOT), root: LIBRARY_ROOT };
     } catch {
-      // No library yet (#35): fall through to the dev frames.
+      // Project library unavailable: fall back to the lightweight fixture frames.
     }
   }
   const frames = await fetchLibrary(FIXTURE_ROOT);

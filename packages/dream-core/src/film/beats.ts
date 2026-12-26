@@ -19,7 +19,7 @@
  */
 import { weightedPick } from '../catalog';
 import { clamp01, lerp, round } from '../math';
-import type { DreamProfile } from '../profile';
+import { DREAM_LENGTH_MINUTES, type DreamProfile } from '../profile';
 import type { Rng } from '../rng';
 import { DREAM_LENGTH_SECONDS, type DreamLength } from './film';
 
@@ -87,8 +87,9 @@ export const SCARE_COUNT: Readonly<Record<DreamLength, { min: number; max: numbe
 export function filmLengthMs(length: DreamLength, profile: DreamProfile): number {
   const { min, max } = DREAM_LENGTH_SECONDS[length];
   if (min === max) return min * 1000;
-  // `dreamLength` is uniform over 2.5–3.5 minutes: map it onto the range, in tenths of a second.
-  const t = clamp01(profile.dreamLength - 2.5);
+  // `dreamLength` is uniform over `DREAM_LENGTH_MINUTES`: map it onto the range, in tenths of a second.
+  const span = DREAM_LENGTH_MINUTES.max - DREAM_LENGTH_MINUTES.min;
+  const t = clamp01((profile.dreamLength - DREAM_LENGTH_MINUTES.min) / span);
   return Math.round(lerp(min, max, t) * 10) * 100;
 }
 

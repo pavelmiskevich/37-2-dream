@@ -18,11 +18,12 @@ import {
 } from '@dream/core';
 
 /**
- * A hand-cut test film for the player bench (`?sandbox=film`) until the real
- * edit list (`generateFilm`, #37) lands. It is not a dream generator: the
- * 37-second template below has every kind of cut, one scare with its
- * build-up, camera moves and sound cues; the seed only jitters framing and
- * look. The long film is the template four times, scaring twice.
+ * A hand-cut debug film for the player bench (`?sandbox=film&film=fixture`).
+ * It is not a dream generator: the 37-second template below runs every kind
+ * of cut (`fade`, `blink`, `flash`, `hard`) on a fixed schedule, with one
+ * scare and its build-up, a clip, camera moves and sound cues; the seed only
+ * jitters framing and look. The long film is the template four times, scaring
+ * twice.
  */
 
 type Role = 'wide' | 'clip' | 'woman' | 'swing' | 'scare';
@@ -78,10 +79,12 @@ const TEMPLATE_SOUNDS: readonly SoundCue[] = [
   { at: 6.5, sound: 'breath', action: 'stop' },
   { at: 11, sound: 'vacuum', action: 'start', params: { turbine: 0.1, volume: 0.6 } },
   { at: 17, sound: 'vacuum', action: 'set', params: { turbine: 0.7, volume: 0.9 } },
-  { at: 19, sound: 'swing_creak', action: 'start', params: { strength: 0.6 } },
+  { at: 19, sound: 'swing_creak', action: 'hit', params: { strength: 0.6 } },
   { at: 19, sound: 'vacuum', action: 'set', params: { turbine: 0.3, volume: 0.4 } },
+  { at: 20.55, sound: 'swing_creak', action: 'hit', params: { strength: 0.6 } },
   { at: 22, sound: 'monitor', action: 'set', params: { tempo: 0.55 } },
-  { at: 25.2, sound: 'swing_creak', action: 'stop' },
+  { at: 22.1, sound: 'swing_creak', action: 'hit', params: { strength: 0.6 } },
+  { at: 23.65, sound: 'swing_creak', action: 'hit', params: { strength: 0.6 } },
   { at: 25.2, sound: 'silence', action: 'start', params: { depth: 0.92 } },
   { at: 26.8, sound: 'stinger', action: 'hit', params: { volume: 1 } },
   { at: 26.8, sound: 'silence', action: 'stop' },

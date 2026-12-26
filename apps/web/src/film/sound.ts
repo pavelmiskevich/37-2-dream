@@ -21,8 +21,6 @@ import type { PlayerSettings } from './timeline';
 /** Breathing rates `rate` 0…1 spans, breaths a minute. */
 export const VENTILATOR_RATE = { min: 8, max: 28 } as const;
 export const BREATH_RATE = { min: 8, max: 24 } as const;
-/** Time between creaks of a swinging swing (a pass of the seat through the bottom). */
-export const CREAK_PERIOD = 1.55;
 /** A one-shot sound reached this late (a hidden tab, a seek) is skipped, not played. */
 export const STALE_HIT = 0.25;
 
@@ -86,38 +84,12 @@ export function isHit(cue: SoundCue): boolean {
   return cue.action === 'hit' || (cue.sound === 'stinger' && cue.action === 'start');
 }
 
-/**
- * Cues sorted by time with the swing's creaking expanded: `swing_creak`
- * start…stop becomes a hit every `CREAK_PERIOD`, `set` changes its strength.
- * A swing never stopped creaks to the end of the film.
- */
-export function expandCues(cues: readonly SoundCue[], duration: number): SoundCue[] {
-  const sorted = cues
+/** Cues sorted stably by time. */
+export function sortCues(cues: readonly SoundCue[]): SoundCue[] {
+  return cues
     .map((cue, order) => ({ cue, order }))
     .sort((a, b) => a.cue.at - b.cue.at || a.order - b.order)
     .map(({ cue }) => cue);
-  const out: SoundCue[] = [];
-  let swing: { from: number; count: number; params: Readonly<Record<string, number>> } | null = null;
-  const creakUntil = (until: number) => {
-    if (!swing) return;
-    for (let at = swing.from + swing.count * CREAK_PERIOD; at < until - 1e-9; at = swing.from + swing.count * CREAK_PERIOD) {
-      out.push({ at, sound: 'swing_creak', action: 'hit', params: swing.params });
-      swing.count++;
-    }
-  };
-
-  for (const cue of sorted) {
-    if (cue.sound === 'swing_creak' && cue.action !== 'hit') {
-      creakUntil(cue.at);
-      if (cue.action === 'start') swing ??= { from: cue.at, count: 0, params: cue.params ?? {} };
-      else if (cue.action === 'set' && swing) swing.params = { ...swing.params, ...cue.params };
-      else if (cue.action === 'stop') swing = null;
-      continue;
-    }
-    out.push(cue);
-  }
-  creakUntil(duration);
-  return out.sort((a, b) => a.at - b.at);
 }
 
 /**

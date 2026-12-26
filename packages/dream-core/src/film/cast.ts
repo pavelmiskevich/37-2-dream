@@ -220,8 +220,8 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
   const frameCooldown = assetCooldown(local.length);
   const scareCooldown = Math.max(0, scares.length - 1);
   const items = new Map<LibraryAsset, CatalogItem>();
-  for (const asset of frames) items.set(asset, { id: asset.id, baseWeight: 1, rarity: 0, cooldownScenes: frameCooldown });
-  for (const asset of scares) items.set(asset, { id: asset.id, baseWeight: 1, rarity: 0, cooldownScenes: scareCooldown });
+  for (const asset of frames) items.set(asset, { id: asset.id, baseWeight: 1, rarity: 0, cooldownShots: frameCooldown });
+  for (const asset of scares) items.set(asset, { id: asset.id, baseWeight: 1, rarity: 0, cooldownShots: scareCooldown });
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   if (byId.size !== assets.length) throw new RangeError('generateFilm: asset ids in the library are not unique.');
   // Variants of one subject share their uses and their cooldown (#158).
@@ -279,7 +279,7 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
     if (pool.length === 0) return undefined;
     const catalog = pool.map((asset) => items.get(asset) as CatalogItem);
     const bias = (item: CatalogItem): number => weight(byId.get(item.id) as LibraryAsset, role);
-    const picked = pickFromCatalog(catalog, rng, { sceneIndex: shotIndex, lastUsed, bias });
+    const picked = pickFromCatalog(catalog, rng, { shotIndex, lastUsed, bias });
     return picked && byId.get(picked.id);
   };
 

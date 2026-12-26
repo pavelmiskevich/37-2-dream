@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOTIF_SOURCES } from '../scenes';
+import { MOTIF_SOURCES } from '../awakening';
 import { normalizeSeed } from '../seed';
 import { testSeeds } from '../test-utils';
 import { generateFilm } from './generate';

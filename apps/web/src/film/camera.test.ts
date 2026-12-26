@@ -4,7 +4,6 @@ import {
   BASE_OVERSCAN,
   cameraAt,
   cameraRest,
-  cameraVelocity,
   moveEase,
   NO_PARALLAX,
   parallaxAt,
@@ -67,15 +66,6 @@ describe('cameraAt', () => {
     const xs = Array.from({ length: 37 }, (_, i) => cameraAt(m, i / 36, i * 0.1).panX);
     expect(Math.max(...xs)).toBeGreaterThan(0.05);
     expect(Math.min(...xs)).toBeLessThan(-0.05);
-  });
-});
-
-describe('cameraVelocity', () => {
-  it('measures the move per second', () => {
-    const m = move({ kind: 'drift', zoomFrom: 1.2, zoomTo: 1.2, panFrom: [0, 0], panTo: [0.5, 0] });
-    const v = cameraVelocity(m, 5, 2.5);
-    expect(v.panX).toBeCloseTo(0.1, 6);
-    expect(v.zoom).toBeCloseTo(0, 9);
   });
 });
 
@@ -146,7 +136,10 @@ describe('fall camera (#137)', () => {
     expect(moveEase('fall', 0)).toBe(0);
     expect(moveEase('fall', 1)).toBe(1);
     expect(moveEase('fall', 0.5)).toBeLessThan(0.2);
-    const speeds = [0.2, 0.5, 0.8, 0.95].map((t) => cameraVelocity(fall, 1.2, t * 1.2).zoom);
+    const dt = 0.01;
+    const speeds = [0.2, 0.5, 0.8, 0.95].map(
+      (t) => (cameraAt(fall, t + dt, (t + dt) * 1.2).zoom - cameraAt(fall, t - dt, (t - dt) * 1.2).zoom) / (2 * dt),
+    );
     expect([...speeds].sort((a, b) => a - b)).toEqual(speeds);
     expect(cameraAt(fall, 1, 1.2).zoom).toBeCloseTo(3.2);
   });

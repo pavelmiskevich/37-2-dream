@@ -26,7 +26,7 @@
 import { lerp, round } from '../math';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
-import type { AwakeningReason, DreamMotif } from '../scenes';
+import type { AwakeningReason, DreamMotif } from '../awakening';
 import { tensionAt, type Beat } from './beats';
 import type { DreamLength, FilmIntrusion, FilmSound, SoundCue } from './film';
 import type { LibraryAsset, MotifTag } from './library';

@@ -19,7 +19,8 @@ import { readTemperature, waitUntilCool } from './thermal.mjs';
 
 /** ONNX weights of depth-anything/Depth-Anything-V2-Small for transformers.js. */
 export const MODEL_ID = 'onnx-community/depth-anything-v2-small';
-export const MODEL_REVISION = 'main';
+/** Exact commit SHA on Hugging Face so depth-map regeneration stays reproducible. */
+export const MODEL_REVISION = '4472b7362082ad9968fee890ca0f1e5aca36b93d';
 export const MODEL_LICENSE = 'Apache-2.0';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -151,7 +152,9 @@ async function main() {
   console.log(`Done: ${todo.length} depth maps in ${total.toFixed(0)} s, peak ${Number.isFinite(peak) ? `${peak.toFixed(1)} °C` : 'unknown'}`);
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

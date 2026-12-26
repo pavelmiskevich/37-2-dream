@@ -19,7 +19,7 @@
 import { lerp, round } from '../math';
 import { generateProfile, type DreamProfile } from '../profile';
 import type { Rng } from '../rng';
-import { generateAwakeningParams } from '../scenes';
+import { generateAwakeningParams } from '../awakening';
 import type { DreamSeed } from '../seed';
 import { profileRng } from '../streams';
 import { ENGINE_VERSION } from '../version';

@@ -22,7 +22,7 @@ export const DEFAULT_SOUND_LAYER: Readonly<Record<SoundId, LayerName>> = {
  * defaults that are long enough to never click.
  */
 export type SoundEvent =
-  /** Starts a sound, or resumes it (monitor after silence). Moving a playing sound to another layer crossfades it. */
+  /** Starts a sound. Moving a playing sound to another layer crossfades it. */
   | { type: 'sound.start'; sound: SoundId; layer?: LayerName; fade?: number }
   | { type: 'sound.stop'; sound: SoundId; fade?: number }
   /**
@@ -33,8 +33,6 @@ export type SoundEvent =
   | { type: 'sound.volume'; sound: SoundId; value: number }
   /** Monitor tempo and urgency, 0 (calm "пип… пип…") … 1 ("ПИППИППИП"). */
   | { type: 'monitor.intensity'; value: number }
-  /** Cuts the beeping after the critical moment; the next `sound.start` resumes it. */
-  | { type: 'monitor.silence' }
   /** One lone "пип." — works whether the monitor is playing or not. */
   | { type: 'monitor.beep' }
   | { type: 'ventilator.rate'; breathsPerMinute: number }
@@ -64,7 +62,6 @@ export type SoundEvent =
    * the voice goes): how far from the dream it is cleaning.
    */
   | { type: 'vacuum.volume'; value: number }
-  | { type: 'layer.volume'; layer: LayerName; value: number }
   | { type: 'master.volume'; value: number }
   /** Low-pass muffling of the whole mix, 0 (open) … 1 (heard through jam); see `muffleCutoff`. */
   | { type: 'master.muffle'; value: number }
