@@ -10,7 +10,7 @@ import {
   type FilmSummary,
   type LibraryManifest,
 } from '@dream/core';
-import { createAudioEngine, loadSampleBank, unlockAudio, type AudioEngine } from '../audio';
+import { closeAudioContext, createAudioEngine, loadSampleBank, unlockAudio, type AudioEngine } from '../audio';
 import { FilmPlayer, fetchLibrary } from '../film';
 import { assetUrl } from '../film/preload';
 import { cardFileName } from '../journal/blocks';
@@ -183,11 +183,6 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     }
   };
 
-  const closeAudioContext = (ctx: AudioContext | null) => {
-    if (!ctx || ctx.state === 'closed') return;
-    void ctx.close().catch(() => {});
-  };
-
   /** The dream broke after the click: stop everything and say so, with the way back (#81). */
   const breakDream = (error: unknown) => {
     if (broken) return;
@@ -274,8 +269,14 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     onNoFlash: (noFlash) => writeSettings({ noFlash }),
     onSleep: (choice) => {
       screen.setBusy(true);
+      let createdContext: AudioContext | null = null;
       // Unlocked right inside the click: browsers start audio only from a gesture (D-010).
-      const unlocked = unlockAudio().catch((error: unknown): null => {
+      const unlocked = unlockAudio(undefined, {
+        onContext: (ctx) => {
+          createdContext = ctx;
+        },
+      }).catch((error: unknown): null => {
+        createdContext = null;
         console.warn('Sound is unavailable; dreaming without it.', error);
         return null;
       });
@@ -284,10 +285,11 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
         if (phase === 'awake') {
           audio?.dispose(0);
           audio = null;
-          if (context) {
-            const currentContext = context;
-            context = null;
-            closeAudioContext(currentContext);
+          const toClose = context ?? createdContext;
+          context = null;
+          createdContext = null;
+          if (toClose) {
+            closeAudioContext(toClose);
           } else {
             void unlocked.then(closeAudioContext);
           }

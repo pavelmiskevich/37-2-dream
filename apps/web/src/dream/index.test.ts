@@ -34,7 +34,7 @@ interface MockAudioContext {
 const mocks = vi.hoisted(() => ({
   fetchLibrary: vi.fn<() => Promise<LibraryManifest>>(),
   FilmPlayer: vi.fn(),
-  unlockAudio: vi.fn<() => Promise<MockAudioContext>>(),
+  unlockAudio: vi.fn<(existing?: AudioContext, options?: { onContext?: (ctx: AudioContext) => void }) => Promise<AudioContext | MockAudioContext>>(),
   createAudioEngine: vi.fn<() => MockAudioEngine>(),
   loadSampleBank: vi.fn(() => ({})),
   createAwakening: vi.fn<() => MockAwakening>(),
@@ -66,11 +66,15 @@ vi.mock('../film', async () => {
   };
 });
 
-vi.mock('../audio', () => ({
-  unlockAudio: mocks.unlockAudio,
-  createAudioEngine: mocks.createAudioEngine,
-  loadSampleBank: mocks.loadSampleBank,
-}));
+vi.mock('../audio', async () => {
+  const actual = await vi.importActual<typeof import('../audio')>('../audio');
+  return {
+    closeAudioContext: actual.closeAudioContext,
+    unlockAudio: mocks.unlockAudio,
+    createAudioEngine: mocks.createAudioEngine,
+    loadSampleBank: mocks.loadSampleBank,
+  };
+});
 
 vi.mock('./awakening', () => ({
   createAwakening: mocks.createAwakening,
@@ -105,6 +109,7 @@ vi.mock('../journal/storage', () => ({
   createDreamJournal: mocks.createDreamJournal,
 }));
 
+import { unlockAudio as realUnlockAudio } from '../audio/webaudio/unlock';
 import { FilmAssetError } from '../film';
 import { startDreamFilm } from './index';
 
@@ -394,5 +399,62 @@ describe('startDreamFilm cleanup on failure (#186)', () => {
     expect(context.close).not.toHaveBeenCalled();
     expect(mocks.showBrokenScreen).not.toHaveBeenCalled();
     expect(dataset.phase).toBe('journal');
+  });
+
+  it('closes AudioContext created by real unlockAudio when resume() rejects alongside player.load failure', async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const fakeContext = {
+      state: 'suspended',
+      sampleRate: 48_000,
+      destination: {},
+      createBuffer: vi.fn(() => ({})),
+      createBufferSource: vi.fn(() => ({ buffer: null, connect: vi.fn(), start: vi.fn() })),
+      resume: vi.fn(() => Promise.reject(new Error('resume rejected'))),
+      close,
+      addEventListener: vi.fn(),
+    } as unknown as AudioContext;
+    vi.stubGlobal('AudioContext', function MockAudioContext() {
+      return fakeContext;
+    });
+
+    const { screen, player, sleep } = setupDream();
+    mocks.unlockAudio.mockImplementation(realUnlockAudio);
+    player.load.mockRejectedValue(new FilmAssetError('yard-night'));
+
+    sleep();
+    await flush();
+
+    expect(player.dispose).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.fail).toHaveBeenCalledWith(SLEEP_FRAMES_UNAVAILABLE);
+  });
+
+  it('closes AudioContext created by real unlockAudio immediately when resume() hangs and player.load fails', async () => {
+    const close = vi.fn(() => Promise.resolve());
+    const never = new Promise<void>(() => {});
+    const fakeContext = {
+      state: 'suspended',
+      sampleRate: 48_000,
+      destination: {},
+      createBuffer: vi.fn(() => ({})),
+      createBufferSource: vi.fn(() => ({ buffer: null, connect: vi.fn(), start: vi.fn() })),
+      resume: vi.fn(() => never),
+      close,
+      addEventListener: vi.fn(),
+    } as unknown as AudioContext;
+    vi.stubGlobal('AudioContext', function MockAudioContext() {
+      return fakeContext;
+    });
+
+    const { screen, player, sleep } = setupDream();
+    mocks.unlockAudio.mockImplementation(realUnlockAudio);
+    player.load.mockRejectedValue(new FilmAssetError('yard-night'));
+
+    sleep();
+    await flush();
+
+    expect(player.dispose).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.fail).toHaveBeenCalledWith(SLEEP_FRAMES_UNAVAILABLE);
   });
 });
