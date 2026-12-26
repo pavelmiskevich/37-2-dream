@@ -110,3 +110,49 @@ export function subjectsOf(assets: readonly LibraryAsset[]): Map<string, string>
   }
   return subjects;
 }
+
+/**
+ * Validates a library manifest before generating a film (#89).
+ * Throws `RangeError` if the version is unsupported, `assets` is not a
+ * non-empty array, any asset has an empty or duplicate `id`, any clip lacks a
+ * positive finite `duration`, or the library has no ordinary dream frames.
+ */
+export function validateLibraryManifest(library: LibraryManifest): void {
+  const version: unknown = library?.version;
+  if (version !== 1) {
+    throw new RangeError(`validateLibraryManifest: unsupported manifest version ${String(version)} (expected 1).`);
+  }
+  if (!Array.isArray(library.assets) || library.assets.length === 0) {
+    throw new RangeError('validateLibraryManifest: manifest assets must be a non-empty array.');
+  }
+
+  const seenIds = new Set<string>();
+  let hasDreamFrame = false;
+
+  for (let i = 0; i < library.assets.length; i++) {
+    const asset = library.assets[i];
+    if (!asset || typeof asset.id !== 'string' || asset.id.trim().length === 0) {
+      throw new RangeError(`validateLibraryManifest: asset at index ${i} must have a non-empty id.`);
+    }
+    if (seenIds.has(asset.id)) {
+      throw new RangeError(`validateLibraryManifest: duplicate asset id "${asset.id}".`);
+    }
+    seenIds.add(asset.id);
+
+    if (asset.kind === 'clip') {
+      if (typeof asset.duration !== 'number' || !Number.isFinite(asset.duration) || asset.duration <= 0) {
+        throw new RangeError(
+          `validateLibraryManifest: clip "${asset.id}" must have a positive finite duration, got ${String(asset.duration)}.`,
+        );
+      }
+    }
+
+    if (!isWakingFrame(asset) && asset.tags.mood !== 'scare') {
+      hasDreamFrame = true;
+    }
+  }
+
+  if (!hasDreamFrame) {
+    throw new RangeError('validateLibraryManifest: library has no ordinary dream frames (only scares or waking frames).');
+  }
+}
