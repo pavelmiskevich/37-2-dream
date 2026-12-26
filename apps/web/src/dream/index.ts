@@ -24,8 +24,8 @@ import { showBrokenScreen } from './broken-screen';
 import { DreamStartError, failureMessage, soundStoppedBySystem } from './failure';
 import { SLEEP_UNAVAILABLE } from './lines';
 import { createPauseScreen } from './pause-screen';
-import { DEFAULT_LENGTH, dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream } from './query';
-import { readSettings, writeSettings } from './settings';
+import { DEFAULT_LENGTH, dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream, queryWithoutNoFlash } from './query';
+import { readSessionNoFlash, readSettings, writeSessionNoFlash, writeSettings } from './settings';
 import { createSleepScreen, type SleepChoice } from './sleep-screen';
 import { wakingFrame, wakingSamples } from './waking';
 
@@ -58,7 +58,7 @@ async function copyText(text: string): Promise<boolean> {
  *
  * Address: `?seed=…&length=short|long` plays that dream; without a seed a
  * fresh one is drawn, and the address is rewritten to name the dream on
- * screen. `&noflash=1` or `&noflash=0` overrides "без вспышек".
+ * screen. `&noflash=1` ticks "без вспышек".
  *
  * There are no controls after the click: Esc (or the page going to the
  * background) only pauses, and the pause only goes on or leaves.
@@ -166,7 +166,8 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       onSave: () => saveCardPng(blocks, cardFileName(entry)),
       onCopyLink: () => copyText(link),
       // A new dream of the same length, unlike the last ones (D-021); its screen asks for the click again (D-010).
-      onSleepAgain: () =>
+      onSleepAgain: () => {
+        writeSessionNoFlash(noFlash);
         window.location.assign(
           nextDreamUrl(
             freshSeed(journal.recentSeeds(RECENT_DREAMS)),
@@ -175,7 +176,8 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
             noFlash,
             readSettings().noFlash,
           ),
-        ),
+        );
+      },
     });
   };
 
@@ -260,9 +262,17 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     seed,
     temperature: DREAM_TEMPERATURE,
     length: query.length ?? DEFAULT_LENGTH,
-    noFlash: initialNoFlash(query.noFlash, settings.noFlash),
+    noFlash: initialNoFlash(query.noFlash, settings.noFlash, readSessionNoFlash()),
     onLength: nameDream,
-    onNoFlash: (noFlash) => writeSettings({ noFlash }),
+    onNoFlash: (noFlash) => {
+      writeSettings({ noFlash });
+      writeSessionNoFlash(noFlash);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${queryWithoutNoFlash(window.location.search)}${window.location.hash}`,
+      );
+    },
     onSleep: (choice) => {
       screen.setBusy(true);
       // Unlocked right inside the click: browsers start audio only from a gesture (D-010).

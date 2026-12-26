@@ -13,23 +13,20 @@ export interface DreamQuery {
   seed: DreamSeed | null;
   /** Null without a valid `length`: the falling-asleep screen offers the default. */
   length: DreamLength | null;
-  /** Explicit `noflash` parameter from the address, or null when missing or invalid (D-009). */
-  noFlash: boolean | null;
+  /** True only when the address explicitly asks for `noflash=1|true|yes` (D-009). */
+  noFlash: boolean;
 }
 
 const FLAG_ON: readonly string[] = ['1', 'true', 'yes'];
-const FLAG_OFF: readonly string[] = ['0', 'false', 'no'];
 
 export function lengthFromParam(value: string | null): DreamLength | null {
   const length = value?.trim().toLowerCase();
   return length === 'short' || length === 'long' ? length : null;
 }
 
-export function noFlashFromParam(value: string | null): boolean | null {
+export function noFlashFromParam(value: string | null): boolean {
   const flag = value?.trim().toLowerCase() ?? '';
-  if (FLAG_ON.includes(flag)) return true;
-  if (FLAG_OFF.includes(flag)) return false;
-  return null;
+  return FLAG_ON.includes(flag);
 }
 
 export function parseDreamQuery(search: string): DreamQuery {
@@ -41,9 +38,29 @@ export function parseDreamQuery(search: string): DreamQuery {
   };
 }
 
-/** Initial "без вспышек" state: an explicit URL parameter wins over remembered or system settings. */
-export function initialNoFlash(queryNoFlash: boolean | null, rememberedNoFlash: boolean): boolean {
-  return queryNoFlash ?? rememberedNoFlash;
+/**
+ * Initial "без вспышек" state:
+ * - external `?noflash=1` can enable protection (D-009);
+ * - external `?noflash=0` never disables saved protection or `prefers-reduced-motion`;
+ * - within the same tab, an explicit session choice (from toggling or "Уснуть снова")
+ *   overrides the remembered/system fallback even when storage is blocked.
+ */
+export function initialNoFlash(
+  queryNoFlash: boolean,
+  rememberedNoFlash: boolean,
+  sessionNoFlash: boolean | null = null,
+): boolean {
+  if (queryNoFlash) return true;
+  if (sessionNoFlash !== null) return sessionNoFlash;
+  return rememberedNoFlash;
+}
+
+/** Removes `noflash` from a query string while keeping all other parameters. */
+export function queryWithoutNoFlash(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('noflash');
+  const next = params.toString();
+  return next ? `?${next}` : '';
 }
 
 /** The query string with `seed` and `length` set to the dream on screen; other parameters are kept. */
@@ -64,8 +81,9 @@ export function dreamUrl(seed: DreamSeed, length: DreamLength, location: Pick<Lo
 
 /**
  * Navigation URL for the next dream in the same session: keeps the address
- * clean when the viewer's choice already matches what the device remembers,
- * and carries `noflash=1|0` otherwise (URL override or unavailable storage).
+ * clean unless protection needs to be carried on via `noflash=1` (e.g. when
+ * storage is unavailable). Never emits `noflash=0` so shared URLs cannot
+ * disable a viewer's saved safety preference.
  */
 export function nextDreamUrl(
   seed: DreamSeed,
@@ -75,8 +93,8 @@ export function nextDreamUrl(
   rememberedNoFlash: boolean,
 ): string {
   const params = new URLSearchParams({ seed, length });
-  if (choiceNoFlash !== rememberedNoFlash) {
-    params.set('noflash', choiceNoFlash ? '1' : '0');
+  if (choiceNoFlash && !rememberedNoFlash) {
+    params.set('noflash', '1');
   }
   return `${location.origin}${location.pathname}?${params.toString()}`;
 }

@@ -6,6 +6,8 @@
  * once made, either way, wins over it.
  */
 export const SETTINGS_STORAGE_KEY = '37.2-dream/settings/v1';
+export const SESSION_NO_FLASH_KEY = '37.2-dream/session-noflash/v1';
+const WINDOW_NAME_PREFIX = '37.2-dream/noflash:';
 
 export interface DreamSettings {
   noFlash: boolean;
@@ -16,6 +18,30 @@ function browserStorage(): Storage | null {
     return window.localStorage;
   } catch {
     return null;
+  }
+}
+
+function browserSessionStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readWindowName(): string {
+  try {
+    return window.name;
+  } catch {
+    return '';
+  }
+}
+
+function writeWindowName(value: string): void {
+  try {
+    window.name = value;
+  } catch {
+    // Ignore restricted window environments.
   }
 }
 
@@ -48,4 +74,43 @@ export function writeSettings(settings: DreamSettings, storage: () => Storage | 
   } catch {
     // Full, disabled or gone: the switch is not remembered, the dream goes on.
   }
+}
+
+/**
+ * Reads the tab-scoped "без вспышек" choice carried across reloads and
+ * "Уснуть снова" inside the current tab without putting `noflash=0` in the URL.
+ */
+export function readSessionNoFlash(
+  storage: () => Storage | null = browserSessionStorage,
+  getName: () => string = readWindowName,
+): boolean | null {
+  try {
+    const raw = storage()?.getItem(SESSION_NO_FLASH_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // Fall back to window.name when sessionStorage is blocked.
+  }
+  const name = getName();
+  if (name === `${WINDOW_NAME_PREFIX}1`) return true;
+  if (name === `${WINDOW_NAME_PREFIX}0`) return false;
+  return null;
+}
+
+/** Saves the tab-scoped "без вспышек" choice for the current tab only. */
+export function writeSessionNoFlash(
+  noFlash: boolean,
+  storage: () => Storage | null = browserSessionStorage,
+  setName: (value: string) => void = writeWindowName,
+): void {
+  try {
+    const store = storage();
+    if (store) {
+      store.setItem(SESSION_NO_FLASH_KEY, noFlash ? '1' : '0');
+      return;
+    }
+  } catch {
+    // Fall back to window.name when sessionStorage is blocked or full.
+  }
+  setName(`${WINDOW_NAME_PREFIX}${noFlash ? '1' : '0'}`);
 }

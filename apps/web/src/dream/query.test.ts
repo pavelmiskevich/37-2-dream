@@ -1,7 +1,7 @@
 import { normalizeSeed } from '@dream/core';
 import { describe, expect, it } from 'vitest';
-import { dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream } from './query';
-import { readSettings, writeSettings } from './settings';
+import { dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream, queryWithoutNoFlash } from './query';
+import { readSessionNoFlash, readSettings, writeSessionNoFlash, writeSettings } from './settings';
 
 const SEED = normalizeSeed('DREAM-8F72-A19C-37B2');
 const NEXT_SEED = normalizeSeed('DREAM-1111-2222-3333');
@@ -17,12 +17,26 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
     getItem: (key) => data.get(key) ?? null,
     key: (index) => [...data.keys()][index] ?? null,
     removeItem: (key) => void data.delete(key),
-    setItem: (key, value) => void data.set(key, value),
+    setItem: (key, value) => void data.set(key, String(value)),
+  };
+}
+
+function tabState(sessionStorage: () => Storage | null) {
+  let windowName = '';
+  return {
+    read: () => readSessionNoFlash(sessionStorage, () => windowName),
+    write: (noFlash: boolean) =>
+      writeSessionNoFlash(noFlash, sessionStorage, (value) => {
+        windowName = value;
+      }),
+    get windowName() {
+      return windowName;
+    },
   };
 }
 
 describe('parseDreamQuery', () => {
-  it('reads the seed, the length and explicit "без вспышек" values', () => {
+  it('reads the seed, the length and truthy "без вспышек" values only', () => {
     expect(parseDreamQuery('?seed=DREAM-8F72-A19C-37B2&length=long&noflash=1')).toEqual({ seed: SEED, length: 'long', noFlash: true });
     expect(parseDreamQuery('?noflash=TRUE')).toEqual({ seed: null, length: null, noFlash: true });
     expect(parseDreamQuery('?noflash=yes')).toEqual({ seed: null, length: null, noFlash: true });
@@ -31,29 +45,38 @@ describe('parseDreamQuery', () => {
     expect(parseDreamQuery('?noflash=no')).toEqual({ seed: null, length: null, noFlash: false });
   });
 
-  it('gives nulls for what is missing or malformed', () => {
-    expect(parseDreamQuery('')).toEqual({ seed: null, length: null, noFlash: null });
-    expect(parseDreamQuery('?seed=dream-8f72-a19c-37b2&length=SHORT')).toEqual({ seed: SEED, length: 'short', noFlash: null });
-    expect(parseDreamQuery('?seed=nonsense&length=forever&noflash=maybe')).toEqual({ seed: null, length: null, noFlash: null });
-    expect(parseDreamQuery('?noflash=')).toEqual({ seed: null, length: null, noFlash: null });
+  it('gives defaults for what is missing or malformed', () => {
+    expect(parseDreamQuery('')).toEqual({ seed: null, length: null, noFlash: false });
+    expect(parseDreamQuery('?seed=dream-8f72-a19c-37b2&length=SHORT')).toEqual({ seed: SEED, length: 'short', noFlash: false });
+    expect(parseDreamQuery('?seed=nonsense&length=forever&noflash=maybe')).toEqual({ seed: null, length: null, noFlash: false });
+    expect(parseDreamQuery('?noflash=')).toEqual({ seed: null, length: null, noFlash: false });
   });
 });
 
 describe('initialNoFlash', () => {
-  it('prefers explicit URL values and otherwise falls back to remembered settings', () => {
+  it('lets ?noflash=1 enable protection but never lets external links disable saved protection', () => {
     expect(initialNoFlash(true, false)).toBe(true);
     expect(initialNoFlash(true, true)).toBe(true);
-    expect(initialNoFlash(false, true)).toBe(false);
+    expect(initialNoFlash(false, true)).toBe(true);
     expect(initialNoFlash(false, false)).toBe(false);
-    expect(initialNoFlash(null, true)).toBe(true);
-    expect(initialNoFlash(null, false)).toBe(false);
+    // Same-tab session state overrides fallback when URL does not force protection on.
+    expect(initialNoFlash(false, true, false)).toBe(false);
+    expect(initialNoFlash(false, false, true)).toBe(true);
+    expect(initialNoFlash(true, false, false)).toBe(true);
   });
 });
 
-describe('queryWithDream', () => {
+describe('queryWithDream and queryWithoutNoFlash', () => {
   it('names the dream and keeps the other parameters', () => {
     expect(queryWithDream('?noflash=1&seed=old', SEED, 'long')).toBe('?noflash=1&seed=DREAM-8F72-A19C-37B2&length=long');
     expect(queryWithDream('', SEED, 'short')).toBe('?seed=DREAM-8F72-A19C-37B2&length=short');
+  });
+
+  it('strips noflash while keeping other parameters', () => {
+    expect(queryWithoutNoFlash('?seed=DREAM-8F72-A19C-37B2&length=short&noflash=0')).toBe(
+      '?seed=DREAM-8F72-A19C-37B2&length=short',
+    );
+    expect(queryWithoutNoFlash('?noflash=1')).toBe('');
   });
 
   it('round-trips through parseDreamQuery', () => {
@@ -69,43 +92,58 @@ describe('dreamUrl', () => {
   it('is the page with only the seed and the length', () => {
     const url = dreamUrl(SEED, 'long', LOCATION);
     expect(url).toBe('https://example.test/dream/?seed=DREAM-8F72-A19C-37B2&length=long');
-    expect(parseDreamQuery(new URL(url).search)).toEqual({ seed: SEED, length: 'long', noFlash: null });
+    expect(parseDreamQuery(new URL(url).search)).toEqual({ seed: SEED, length: 'long', noFlash: false });
   });
 });
 
 describe('nextDreamUrl', () => {
-  it('keeps the URL clean when the choice matches remembered settings', () => {
+  it('keeps the URL clean when choice matches remembered settings or is false', () => {
     expect(nextDreamUrl(NEXT_SEED, 'short', LOCATION, false, false)).toBe(
       'https://example.test/dream/?seed=DREAM-1111-2222-3333&length=short',
     );
     expect(nextDreamUrl(NEXT_SEED, 'long', LOCATION, true, true)).toBe(
       'https://example.test/dream/?seed=DREAM-1111-2222-3333&length=long',
     );
+    // Never emits noflash=0 in a URL.
+    expect(nextDreamUrl(NEXT_SEED, 'long', LOCATION, false, true)).toBe(
+      'https://example.test/dream/?seed=DREAM-1111-2222-3333&length=long',
+    );
   });
 
-  it('carries noflash when the choice differs from remembered settings', () => {
+  it('carries noflash=1 only when protection is on without being remembered', () => {
     expect(nextDreamUrl(NEXT_SEED, 'short', LOCATION, true, false)).toBe(
       'https://example.test/dream/?seed=DREAM-1111-2222-3333&length=short&noflash=1',
     );
-    expect(nextDreamUrl(NEXT_SEED, 'long', LOCATION, false, true)).toBe(
-      'https://example.test/dream/?seed=DREAM-1111-2222-3333&length=long&noflash=0',
-    );
   });
 
-  describe('preserves "без вспышек" across "Уснуть снова"', () => {
+  it('keeps external ?noflash=0 from disabling saved protection or prefers-reduced-motion', () => {
+    const storage = memoryStorage({ '37.2-dream/settings/v1': JSON.stringify({ noFlash: true }) });
+    const saved = readSettings(() => storage, () => false);
+    const query = parseDreamQuery('?seed=DREAM-8F72-A19C-37B2&length=short&noflash=0');
+    expect(initialNoFlash(query.noFlash, saved.noFlash, null)).toBe(true);
+
+    const reduced = readSettings(() => memoryStorage(), () => true);
+    expect(initialNoFlash(query.noFlash, reduced.noFlash, null)).toBe(true);
+  });
+
+  describe('preserves "без вспышек" across "Уснуть снова" and pause reload', () => {
     function runTransition(options: {
       search: string;
       storage: () => Storage | null;
+      sessionStorage?: () => Storage | null;
       reducedMotion: boolean;
       toggledTo?: boolean;
     }): { nextUrl: string; nextNoFlash: boolean } {
       const reduced = () => options.reducedMotion;
+      const tab = tabState(options.sessionStorage ?? options.storage);
       const firstQuery = parseDreamQuery(options.search);
-      const firstNoFlash = initialNoFlash(firstQuery.noFlash, readSettings(options.storage, reduced).noFlash);
+      const firstNoFlash = initialNoFlash(firstQuery.noFlash, readSettings(options.storage, reduced).noFlash, tab.read());
       const choiceNoFlash = options.toggledTo ?? firstNoFlash;
       if (options.toggledTo !== undefined) {
         writeSettings({ noFlash: options.toggledTo }, options.storage);
+        tab.write(options.toggledTo);
       }
+      tab.write(choiceNoFlash);
       const nextUrl = nextDreamUrl(
         NEXT_SEED,
         'short',
@@ -114,7 +152,7 @@ describe('nextDreamUrl', () => {
         readSettings(options.storage, reduced).noFlash,
       );
       const nextQuery = parseDreamQuery(new URL(nextUrl).search);
-      const nextNoFlash = initialNoFlash(nextQuery.noFlash, readSettings(options.storage, reduced).noFlash);
+      const nextNoFlash = initialNoFlash(nextQuery.noFlash, readSettings(options.storage, reduced).noFlash, tab.read());
       return { nextUrl, nextNoFlash };
     }
 
@@ -135,6 +173,31 @@ describe('nextDreamUrl', () => {
       });
       expect(new URL(result.nextUrl).searchParams.has('noflash')).toBe(false);
       expect(result.nextNoFlash).toBe(false);
+    });
+
+    it('keeps the viewer choice after opening ?noflash=0, toggling on, and reloading via pause exit', () => {
+      const storage = memoryStorage();
+      const tab = tabState(() => storage);
+      const initialSearch = '?seed=DREAM-8F72-A19C-37B2&length=short&noflash=0';
+      // Viewer manually turns "без вспышек" on.
+      writeSettings({ noFlash: true }, () => storage);
+      tab.write(true);
+      const reloadedSearch = queryWithoutNoFlash(initialSearch);
+      expect(reloadedSearch).toBe('?seed=DREAM-8F72-A19C-37B2&length=short');
+      const reloaded = parseDreamQuery(reloadedSearch);
+      expect(initialNoFlash(reloaded.noFlash, readSettings(() => storage, () => false).noFlash, tab.read())).toBe(true);
+    });
+
+    it('keeps the viewer choice after opening ?noflash=1, toggling off, and reloading via pause exit', () => {
+      const storage = memoryStorage();
+      const tab = tabState(() => storage);
+      const initialSearch = '?seed=DREAM-8F72-A19C-37B2&length=short&noflash=1';
+      writeSettings({ noFlash: false }, () => storage);
+      tab.write(false);
+      const reloadedSearch = queryWithoutNoFlash(initialSearch);
+      expect(reloadedSearch).toBe('?seed=DREAM-8F72-A19C-37B2&length=short');
+      const reloaded = parseDreamQuery(reloadedSearch);
+      expect(initialNoFlash(reloaded.noFlash, readSettings(() => storage, () => false).noFlash, tab.read())).toBe(false);
     });
 
     it('keeps the URL clean when working storage saves either toggle position', () => {
@@ -175,17 +238,17 @@ describe('nextDreamUrl', () => {
         expect(stayedOff.nextNoFlash).toBe(false);
       });
 
-      it(`preserves both positions with ${label} and reduced motion`, () => {
+      it(`preserves both positions with ${label} and reduced motion via tab state without noflash=0`, () => {
         const stayedOn = runTransition({ search: '', storage, reducedMotion: true });
         expect(new URL(stayedOn.nextUrl).searchParams.has('noflash')).toBe(false);
         expect(stayedOn.nextNoFlash).toBe(true);
 
         const turnedOff = runTransition({ search: '', storage, reducedMotion: true, toggledTo: false });
-        expect(new URL(turnedOff.nextUrl).searchParams.get('noflash')).toBe('0');
+        expect(new URL(turnedOff.nextUrl).searchParams.has('noflash')).toBe(false);
         expect(turnedOff.nextNoFlash).toBe(false);
 
         const urlOnTurnedOff = runTransition({ search: '?noflash=1', storage, reducedMotion: true, toggledTo: false });
-        expect(new URL(urlOnTurnedOff.nextUrl).searchParams.get('noflash')).toBe('0');
+        expect(new URL(urlOnTurnedOff.nextUrl).searchParams.has('noflash')).toBe(false);
         expect(urlOnTurnedOff.nextNoFlash).toBe(false);
 
         const urlOffTurnedOn = runTransition({ search: '?noflash=0', storage, reducedMotion: true, toggledTo: true });
