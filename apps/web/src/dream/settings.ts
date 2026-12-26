@@ -84,16 +84,17 @@ export function readSessionNoFlash(
   storage: () => Storage | null = browserSessionStorage,
   getName: () => string = readWindowName,
 ): boolean | null {
+  // A failed write may leave an older, still readable value in sessionStorage.
+  const fallback = getName();
+  if (fallback === `${WINDOW_NAME_PREFIX}1`) return true;
+  if (fallback === `${WINDOW_NAME_PREFIX}0`) return false;
   try {
     const raw = storage()?.getItem(SESSION_NO_FLASH_KEY);
     if (raw === '1') return true;
     if (raw === '0') return false;
   } catch {
-    // Fall back to window.name when sessionStorage is blocked.
+    // No saved choice is accessible.
   }
-  const name = getName();
-  if (name === `${WINDOW_NAME_PREFIX}1`) return true;
-  if (name === `${WINDOW_NAME_PREFIX}0`) return false;
   return null;
 }
 
@@ -102,11 +103,15 @@ export function writeSessionNoFlash(
   noFlash: boolean,
   storage: () => Storage | null = browserSessionStorage,
   setName: (value: string) => void = writeWindowName,
+  getName: () => string = readWindowName,
 ): void {
   try {
     const store = storage();
     if (store) {
       store.setItem(SESSION_NO_FLASH_KEY, noFlash ? '1' : '0');
+      // Clear our fallback after recovery, preserving unrelated window names.
+      const name = getName();
+      if (name === `${WINDOW_NAME_PREFIX}1` || name === `${WINDOW_NAME_PREFIX}0`) setName('');
       return;
     }
   } catch {

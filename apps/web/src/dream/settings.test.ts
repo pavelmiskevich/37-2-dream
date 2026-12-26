@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_STORAGE_KEY, readSettings, writeSettings } from './settings';
+import { SETTINGS_STORAGE_KEY, readSessionNoFlash, readSettings, writeSessionNoFlash, writeSettings } from './settings';
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const data = new Map(Object.entries(initial));
@@ -16,6 +16,23 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
 }
 
 describe('dream settings', () => {
+  it.each([true, false])('keeps a newer tab choice (%s) when only writes fail, then recovers', (choice) => {
+    const storage = memoryStorage();
+    let name = 'other-window';
+    const save = (value: boolean) => writeSessionNoFlash(value, () => storage, (next) => { name = next; }, () => name);
+    const read = () => readSessionNoFlash(() => storage, () => name);
+    save(!choice);
+    expect(name).toBe('other-window');
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    save(choice);
+    expect(read()).toBe(choice);
+    storage.setItem = write;
+    save(!choice);
+    expect(name).toBe('');
+    expect(read()).toBe(!choice);
+  });
+
   it('remembers "без вспышек"', () => {
     const storage = memoryStorage();
     expect(readSettings(() => storage)).toEqual({ noFlash: false });
