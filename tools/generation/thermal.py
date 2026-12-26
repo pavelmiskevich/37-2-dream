@@ -26,7 +26,9 @@ import csv
 import ctypes
 import dataclasses
 import datetime as dt
+import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -189,6 +191,15 @@ POWER_NO_BATTERY = "no-battery"  # desktop without a system battery
 POWER_UNKNOWN = "unknown"
 
 
+def power_refusal_reason(state: str, limits: ThermalLimits) -> str | None:
+    """Return the refusal message for a power state, or None if acceptable."""
+    if state == POWER_BATTERY:
+        return "running on battery; connect the charger"
+    if state == POWER_UNKNOWN and limits.require_ac:
+        return "cannot confirm mains power; refusing to run"
+    return None
+
+
 def power_status() -> str:
     """Mains power state via ``GetSystemPowerStatus`` (Windows)."""
     if sys.platform != "win32":
@@ -220,49 +231,235 @@ def power_status() -> str:
 # Lock file
 
 
-class FileLock:
-    """Exclusive OS-level lock; released by the OS even if the process dies."""
+_LOCK_RETRIES = 8
+_READ_RETRIES = 5
+_READ_RETRY_SLEEP = 0.05
+_EMPTY_LOCK_GRACE = 2.0
 
-    def __init__(self, path: Path) -> None:
+
+def is_pid_alive(pid: int) -> bool:
+    """Cross-platform check whether a process with ``pid`` is currently running."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        process_query_limited_information = 0x1000
+        still_active = 259
+        error_access_denied = 5
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        kernel32.GetExitCodeProcess.restype = ctypes.c_int
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+        handle = kernel32.OpenProcess(process_query_limited_information, 0, pid)
+        if not handle:
+            return ctypes.get_last_error() == error_access_denied
+        try:
+            code = ctypes.c_uint32()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    if sys.platform.startswith("linux"):
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+        except OSError:
+            return False
+        rparen = stat.rfind(")")
+        if rparen != -1 and stat[rparen + 2 : rparen + 3] == "Z":
+            return False
+    return True
+
+
+def _read_lock_record(path: Path) -> tuple[str, dict[str, object] | None, float]:
+    """Read lock text, parsed JSON dict (or None) and file age in seconds."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    age = max(0.0, time.time() - path.stat().st_mtime)
+    data: dict[str, object] | None = None
+    if text.strip():
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            data = parsed
+    return text, data, age
+
+
+class FileLock:
+    """Exclusive cross-language lock file shared with tools/depth (Node.js).
+
+    Writes a complete JSON payload containing ``pid``, ``tool``, ``token`` and
+    ``startedAt`` to a unique staging file and publishes it atomically via hard
+    link (``os.link``) so no peer ever observes a partially written lock file.
+    Stale lock files left by a crashed process (dead PID or malformed/empty
+    content past the grace period) are reclaimed through a ``<lock>.reclaim``
+    guard file so Python and Node stay in sync on both Windows and Linux
+    without native addons.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        tool: str = "generate",
+        is_pid_alive: Callable[[int], bool] = is_pid_alive,
+        before_publish: Callable[[], None] | None = None,
+    ) -> None:
         self.path = Path(path)
-        self._fd: int | None = None
+        self.tool = tool
+        self._is_pid_alive = is_pid_alive
+        self._before_publish = before_publish
+        self._token: str | None = None
+
+    def _make_payload(self, token: str) -> bytes:
+        return (
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "tool": self.tool,
+                    "token": token,
+                    "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                }
+            )
+            + "\n"
+        ).encode("utf-8")
+
+    def _write_all(self, fd: int, payload: bytes) -> None:
+        view = memoryview(payload)
+        written = 0
+        while written < len(view):
+            written += os.write(fd, view[written:])
+
+    def _publish_file(
+        self,
+        target: Path,
+        payload: bytes,
+        before_publish: Callable[[], None] | None = None,
+    ) -> bool:
+        """Stage ``payload`` in a sibling temp file and hard-link it to ``target``."""
+        tmp = target.with_name(f"{target.name}.tmp.{os.getpid()}.{secrets.token_hex(8)}")
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            try:
+                self._write_all(fd, payload)
+            finally:
+                os.close(fd)
+            if before_publish is not None:
+                before_publish()
+            try:
+                os.link(tmp, target)
+                return True
+            except FileExistsError:
+                return False
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _inspect_existing(self) -> tuple[str, dict[str, object] | None, bool] | None:
+        """Return ``(raw_text, parsed_record, pending)`` or None if the lock vanished."""
+        last: tuple[str, dict[str, object] | None] | None = None
+        for attempt in range(_READ_RETRIES):
+            try:
+                raw, data, age = _read_lock_record(self.path)
+            except FileNotFoundError:
+                return None
+            last = (raw, data)
+            if data is not None or age >= _EMPTY_LOCK_GRACE:
+                return raw, data, False
+            if attempt < _READ_RETRIES - 1:
+                time.sleep(_READ_RETRY_SLEEP)
+        if last is None:
+            return None
+        return last[0], last[1], True
+
+    def _record_is_live(self, data: dict[str, object] | None) -> bool:
+        if data is None:
+            return False
+        pid = data.get("pid")
+        return isinstance(pid, int) and not isinstance(pid, bool) and self._is_pid_alive(pid)
+
+    def _try_reclaim(self, path: Path, stale_raw: str, depth: int = 0) -> bool:
+        if depth >= _LOCK_RETRIES:
+            return False
+        reclaim = path.with_name(f"{path.name}.reclaim")
+        if not self._publish_file(reclaim, self._make_payload(secrets.token_hex(16))):
+            try:
+                raw, data, age = _read_lock_record(reclaim)
+            except FileNotFoundError:
+                return True
+            # A live reclaimer can be paused indefinitely before unlinking.
+            # Protect removal of a dead guard against competing reclaimers too.
+            if self._record_is_live(data) or (data is None and age < _EMPTY_LOCK_GRACE):
+                time.sleep(_READ_RETRY_SLEEP)
+                return False
+            return self._try_reclaim(reclaim, raw, depth + 1)
+
+        try:
+            try:
+                current_raw, current_data, current_age = _read_lock_record(path)
+            except FileNotFoundError:
+                return True
+            if self._record_is_live(current_data):
+                return False
+            if current_data is None and current_age < _EMPTY_LOCK_GRACE:
+                return False
+            if current_raw == stale_raw:
+                path.unlink(missing_ok=True)
+            return True
+        finally:
+            reclaim.unlink(missing_ok=True)
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            os.close(fd)
-            raise GuardRefused(
-                f"another generator is already running (lock file {self.path})"
-            ) from exc
-        self._fd = fd
+        token = secrets.token_hex(16)
+        payload = self._make_payload(token)
+        for _ in range(_LOCK_RETRIES):
+            if not self._publish_file(self.path, payload, self._before_publish):
+                inspected = self._inspect_existing()
+                if inspected is None:
+                    continue
+                raw, data, pending = inspected
+                if pending:
+                    raise GuardRefused(
+                        f"another model process is initializing the lock file ({self.path})"
+                    )
+                if self._record_is_live(data):
+                    assert data is not None
+                    pid = data.get("pid")
+                    owner_tool = data.get("tool", "unknown")
+                    raise GuardRefused(
+                        f"another model process is already running "
+                        f"(lock file {self.path}, pid={pid}, tool={owner_tool})"
+                    )
+                self._try_reclaim(self.path, raw)
+                continue
+            self._token = token
+            return
+        raise GuardRefused(f"another model process is already running (lock file {self.path})")
 
     def release(self) -> None:
-        if self._fd is None:
+        if self._token is None:
             return
-        fd, self._fd = self._fd, None
+        token, self._token = self._token, None
         try:
-            if sys.platform == "win32":
-                import msvcrt
-
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
+            _, data, _ = _read_lock_record(self.path)
+        except FileNotFoundError:
+            return
+        except OSError:
+            return
+        if data is not None and data.get("token") == token:
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def __enter__(self) -> "FileLock":
         self.acquire()
@@ -274,6 +471,15 @@ class FileLock:
 
 # --------------------------------------------------------------------------
 # Limits and profiles
+
+
+THRESHOLD_FIELDS = (
+    "pause_at",
+    "resume_at",
+    "abort_at",
+    "encode_pause_at",
+    "encode_resume_at",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -306,7 +512,7 @@ class ThermalLimits:
     """After an emergency stop mid-frame, kill the process if the frame has not
     stopped within this many seconds."""
 
-    def validate(self) -> None:
+    def validate(self, profile: str | None = None) -> None:
         if not self.resume_at < self.pause_at:
             raise ValueError("resume_at must be below pause_at (hysteresis)")
         if not self.pause_at <= self.abort_at:
@@ -322,6 +528,15 @@ class ThermalLimits:
             raise ValueError("batch_size must be >= 0")
         if self.poll_interval <= 0:
             raise ValueError("poll_interval must be > 0")
+        if profile == "laptop":
+            base = PROFILES["laptop"].limits
+            for field in THRESHOLD_FIELDS:
+                value = getattr(self, field)
+                ceiling = getattr(base, field)
+                if value > ceiling:
+                    raise ValueError(
+                        f"laptop profile forbids raising {field} above {ceiling:.1f} C (got {value:.1f} C)"
+                    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -434,11 +649,14 @@ class Watchdog:
         limits: ThermalLimits,
         kill: Callable[[str], None] | None = None,
         max_sensor_failures: int = 3,
+        *,
+        power: Callable[[], str] | None = None,
     ) -> None:
         self.sensor = sensor
         self.limits = limits
         self.kill = kill or _hard_kill
         self.max_sensor_failures = max_sensor_failures
+        self.power = power
         self.peak: float | None = None
         self.reason: str | None = None
         self._tripped = threading.Event()
@@ -475,6 +693,11 @@ class Watchdog:
     def _loop(self) -> None:
         failures = 0
         while not self._stop.wait(self.limits.poll_interval):
+            if self.power is not None:
+                reason = power_refusal_reason(self.power(), self.limits)
+                if reason is not None:
+                    self._trip(f"power lost during work: {reason}")
+                    return
             try:
                 value = self.sensor.read()
             except SensorError as exc:
@@ -514,7 +737,7 @@ class ThermalGuard:
         *,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        power: Callable[[], str] = power_status,
+        power: Callable[[], str] | None = None,
         watchdog_factory: Callable[[Sensor, ThermalLimits], Watchdog] | None = None,
     ) -> None:
         limits.validate()
@@ -523,8 +746,10 @@ class ThermalGuard:
         self.log = log or ThermalLog(None, echo=None)
         self.clock = clock
         self.sleep = sleep
-        self.power = power
-        self.watchdog_factory = watchdog_factory or (lambda s, lim: Watchdog(s, lim))
+        self.power = power if power is not None else power_status
+        self.watchdog_factory = watchdog_factory or (
+            lambda s, lim: Watchdog(s, lim, power=self.power)
+        )
         self.frames_in_batch = 0
         self.frames_total = 0
         self.started = False
@@ -532,11 +757,9 @@ class ThermalGuard:
     # -- checks
 
     def check_power(self) -> None:
-        state = self.power()
-        if state == POWER_BATTERY:
-            raise GuardRefused("running on battery; connect the charger")
-        if state == POWER_UNKNOWN and self.limits.require_ac:
-            raise GuardRefused("cannot confirm mains power; refusing to run")
+        reason = power_refusal_reason(self.power(), self.limits)
+        if reason is not None:
+            raise GuardRefused(reason)
 
     def read(self) -> float:
         """Read the sensor; losing it after start is an emergency stop."""
@@ -565,7 +788,7 @@ class ThermalGuard:
     # -- waiting
 
     def rest(self, seconds: float, reason: str) -> float | None:
-        """Sleep ``seconds`` in poll-sized chunks, watching the temperature."""
+        """Sleep ``seconds`` in poll-sized chunks, watching temperature and power."""
         deadline = self.clock() + seconds
         last = None
         while True:
@@ -573,6 +796,7 @@ class ThermalGuard:
             if left <= 0:
                 return last
             self.sleep(min(self.limits.poll_interval, left))
+            self.check_power_mid_run()
             last = self.read()
             self._abort_if_hot(last, reason)
 
@@ -598,6 +822,7 @@ class ThermalGuard:
                     f"still {value:.1f} C after {self.limits.max_pause:.0f} s pause; check ventilation"
                 )
             self.sleep(self.limits.poll_interval)
+            self.check_power_mid_run()
             value = self.read()
             self._abort_if_hot(value, "during pause")
         self.log.write("resume", temp_c=value, seconds=self.clock() - started)
@@ -661,6 +886,18 @@ class ThermalGuard:
             raise
         finally:
             watchdog.stop()
+        try:
+            watchdog.check()
+        except ThermalAbort as exc:
+            self.log.write(
+                "abort",
+                frame=frame_id,
+                temp_before_c=before,
+                temp_peak_c=watchdog.peak if watchdog.peak is not None else "",
+                seconds=self.clock() - started,
+                note=str(exc),
+            )
+            raise
         seconds = self.clock() - started
         after = self.read()
         watchdog.note(after)
@@ -717,7 +954,7 @@ def limits_from_args(args: argparse.Namespace) -> ThermalLimits:
         if field not in overrides and cap in overrides:
             overrides[field] = min(getattr(base, field), overrides[cap])
     limits = dataclasses.replace(base, **overrides)
-    limits.validate()
+    limits.validate(profile=args.profile)
     return limits
 
 
