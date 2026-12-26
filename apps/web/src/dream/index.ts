@@ -155,9 +155,9 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   const settings = readSettings();
   const library = fetchLibrary(LIBRARY_ROOT);
 
-  const showJournal = (film: DreamFilm, manifest: LibraryManifest) => {
+  const showJournal = async (film: DreamFilm, manifest: LibraryManifest) => {
     const journal = createDreamJournal<FilmSummary>();
-    const entry = journal.record(summarizeFilm(film, manifest), new Date());
+    const entry = await journal.record(summarizeFilm(film, manifest), new Date());
     const blocks = filmJournalCard(entry);
     const link = dreamUrl(seed, film.length, window.location);
     root.dataset.journal = String(entry.number);
@@ -238,7 +238,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       setPhase('journal');
       letSleep();
       audio?.dispose(JOURNAL_FADE);
-      showJournal(film, manifest);
+      await showJournal(film, manifest);
     } finally {
       // Even if the awakening or the journal breaks, the bedroom overlay,
       // textures, clips and the WebGL context are let go; the broken screen
