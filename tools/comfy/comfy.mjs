@@ -23,7 +23,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -41,6 +41,7 @@ import {
   variantId,
   withVariants,
   writeJsonAtomic,
+  writeTextAtomic,
 } from './jobs.mjs';
 import { addCatalogVariant, clipAsset, convertClip, convertStill, setCatalogSeed, stillAsset, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, readWorkflow } from './workflows.mjs';
@@ -330,46 +331,170 @@ async function runOrder(opts, path) {
   return finish(EXIT.done);
 }
 
-function importResults(opts) {
+/**
+ * Imports accepted results atomically (#163): validates the whole batch first,
+ * converts into a staging directory inside the library (same filesystem), then
+ * commits media files, manifest and catalog with rollback if any step fails.
+ */
+export function importResults(
+  opts,
+  {
+    catalogPath = STILL_CATALOG,
+    convertStill: runConvertStill = convertStill,
+    convertClip: runConvertClip = convertClip,
+    writeManifest = writeJsonAtomic,
+    writeCatalog = writeTextAtomic,
+    rename = renameSync,
+    remove = rmSync,
+  } = {},
+) {
   if (opts.positionals.length === 0) throw new Error('import: name the accepted results, e.g. yard-day-dandelions_1320104');
   const manifestPath = join(opts.library, 'library.json');
-  let manifest = readJson(manifestPath);
-  const catalog = readJson(STILL_CATALOG);
-  const catalogBefore = readFileSync(STILL_CATALOG, 'utf8');
+  const manifestBeforeText = readFileSync(manifestPath, 'utf8');
+  let manifest = JSON.parse(manifestBeforeText);
+  const catalogBefore = readFileSync(catalogPath, 'utf8');
+  const catalog = JSON.parse(catalogBefore);
   let catalogText = catalogBefore;
-  const stills = [];
+
+  // Phase 1: validate every item before touching any file or running FFmpeg.
+  const plannedAssets = new Set(manifest.assets.map((asset) => asset.id));
   const taken = new Map();
+  const seenDst = new Set();
+  const plan = [];
   for (const target of opts.positionals) {
     const { path, from } = parseImportTarget(target);
     const name = basename(path).replace(/(-\d+)?\.(png|mp4|webm|json)$/i, '');
     const sidecar = join(path.includes('/') || path.includes('\\') ? dirname(path) : opts.out, `${name}.json`);
     if (!existsSync(sidecar)) throw new Error(`No ${sidecar}: fetch the result first`);
     const job = readJson(sidecar);
-    const source = join(dirname(sidecar), job.files[0]);
+    const firstFile = job.files?.[0];
+    if (!firstFile) throw new Error(`No output file recorded in ${sidecar}`);
+    const source = join(dirname(sidecar), firstFile);
+    if (!existsSync(source)) throw new Error(`No ${source}: fetch the result first`);
     const n = (taken.get(job.id) ?? 0) + 1;
     taken.set(job.id, n);
     const id = variantId(job.id, n);
+    let dstRel;
+    let scene;
     if (job.kind === 'still') {
       if (from > 0) throw new Error(`${target}: only a clip can be cut`);
-      const scene = catalog.scenes.find((s) => s.id === job.id);
+      scene = catalog.scenes.find((s) => s.id === job.id);
       if (!scene) throw new Error(`No still "${job.id}" in the catalog`);
-      const size = convertStill(source, join(opts.library, 'stills', `${id}.webp`));
-      manifest = upsertAsset(manifest, stillAsset({ ...job, id }, scene, size));
       const own = id === job.id ? scene : catalog.scenes.find((s) => s.id === id);
       if (!own) catalogText = addCatalogVariant(catalogText, job.id, id, job.seed);
       else if (own.seed !== job.seed) catalogText = setCatalogSeed(catalogText, id, job.seed);
-      stills.push(id);
+      dstRel = join('stills', `${id}.webp`);
+      plannedAssets.add(id);
     } else {
-      const still = manifest.assets.find((a) => a.id === job.from);
-      if (!still) throw new Error(`Clip ${job.id}: no still "${job.from}" in the library`);
-      const size = convertClip(source, join(opts.library, 'clips', `${id}.mp4`), { from });
-      manifest = upsertAsset(manifest, clipAsset({ ...job, id }, still, size, from));
+      if (!plannedAssets.has(job.from)) throw new Error(`Clip ${job.id}: no still "${job.from}" in the library`);
+      dstRel = join('clips', `${id}.mp4`);
     }
+    const dstPath = join(opts.library, dstRel);
+    if (seenDst.has(dstPath)) throw new Error(`Duplicate target ${dstPath} in import batch`);
+    seenDst.add(dstPath);
+    plan.push({ job, id, source, from, dstRel, dstPath, scene });
+  }
+
+  // Phase 2: convert into a temporary directory on the same filesystem as the library.
+  const stageDir = mkdtempSync(join(opts.library, '.comfy-import-'));
+  const stagedDir = join(stageDir, 'staged');
+  const backupDir = join(stageDir, 'backup');
+  let preserveBackups = false;
+  const formatErr = (err) => (err instanceof Error ? err.message : String(err));
+  try {
+    for (const item of plan) {
+      const stagePath = join(stagedDir, item.dstRel);
+      mkdirSync(dirname(stagePath), { recursive: true });
+      item.stagePath = stagePath;
+      if (item.job.kind === 'still') {
+        const size = runConvertStill(item.source, stagePath);
+        manifest = upsertAsset(manifest, stillAsset({ ...item.job, id: item.id }, item.scene, size));
+      } else {
+        const still = manifest.assets.find((a) => a.id === item.job.from);
+        if (!still) throw new Error(`Clip ${item.job.id}: no still "${item.job.from}" in the library`);
+        const size = runConvertClip(item.source, stagePath, { from: item.from });
+        manifest = upsertAsset(manifest, clipAsset({ ...item.job, id: item.id }, still, size, item.from));
+      }
+    }
+
+    // Phase 3: swap media, write manifest and catalog, roll back everything on failure.
+    const committedMedia = [];
+    let manifestWritten = false;
+    let catalogWritten = false;
+    try {
+      for (const item of plan) {
+        mkdirSync(dirname(item.dstPath), { recursive: true });
+        if (existsSync(item.dstPath)) {
+          const backup = join(backupDir, item.dstRel);
+          mkdirSync(dirname(backup), { recursive: true });
+          rename(item.dstPath, backup);
+          committedMedia.push({ dst: item.dstPath, backup });
+          rename(item.stagePath, item.dstPath);
+        } else {
+          rename(item.stagePath, item.dstPath);
+          committedMedia.push({ dst: item.dstPath, backup: null });
+        }
+      }
+      writeManifest(manifestPath, manifest);
+      manifestWritten = true;
+      if (catalogText !== catalogBefore) {
+        writeCatalog(catalogPath, catalogText);
+        catalogWritten = true;
+      }
+    } catch (error) {
+      const rollbackErrors = [];
+      if (catalogWritten) {
+        try {
+          writeTextAtomic(catalogPath, catalogBefore);
+        } catch (rollbackError) {
+          rollbackErrors.push(`catalog rollback failed: ${formatErr(rollbackError)}`);
+        }
+      }
+      if (manifestWritten) {
+        try {
+          writeTextAtomic(manifestPath, manifestBeforeText);
+        } catch (rollbackError) {
+          rollbackErrors.push(`manifest rollback failed: ${formatErr(rollbackError)}`);
+        }
+      }
+      for (const { dst, backup } of [...committedMedia].reverse()) {
+        try {
+          if (backup) {
+            if (existsSync(backup)) rename(backup, dst);
+          } else {
+            remove(dst, { force: true });
+          }
+        } catch (rollbackError) {
+          if (backup) {
+            rollbackErrors.push(`restore ${dst} from ${backup} failed: ${formatErr(rollbackError)}`);
+            if (existsSync(backup)) preserveBackups = true;
+          } else {
+            rollbackErrors.push(`remove ${dst} failed: ${formatErr(rollbackError)}`);
+          }
+        }
+      }
+      if (rollbackErrors.length > 0) {
+        const backupNote = preserveBackups ? ` Original backups were kept in ${backupDir}` : '';
+        throw new Error(`${formatErr(error)}; rollback incomplete: ${rollbackErrors.join('; ')}.${backupNote}`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+  } finally {
+    if (preserveBackups) {
+      rmSync(stagedDir, { recursive: true, force: true });
+    } else {
+      rmSync(stageDir, { recursive: true, force: true });
+    }
+  }
+
+  let hasStills = false;
+  for (const { job, id, from } of plan) {
+    if (job.kind === 'still') hasStills = true;
     console.log(`imported ${job.kind} ${id} (seed ${job.seed}${from > 0 ? `, from ${from} s` : ''})`);
   }
-  writeJsonAtomic(manifestPath, manifest);
-  if (catalogText !== catalogBefore) writeFileSync(STILL_CATALOG, catalogText);
-  if (stills.length > 0) console.log('New stills need depth maps: cd tools/depth && node depth.mjs');
+  if (hasStills) console.log('New stills need depth maps: cd tools/depth && node depth.mjs');
 }
 
 /** Runs one command; resolves to the process exit code. */
