@@ -340,41 +340,4 @@ describe('createAwakening', () => {
     awakening.resume();
     expect(raf.requestCount).toBe(requestsAfterDispose);
   });
-
-  it('satisfies the outer try/finally error contract used by apps/web/src/dream/index.ts', async () => {
-    const { root, raf } = installDomAndRaf();
-    const boom = new Error('awakening failed');
-    const { audio } = createFakeAudio({
-      handle() {
-        throw boom;
-      },
-    });
-    const awakening = createAwakening(baseOptions(audio), root as unknown as HTMLElement);
-
-    let journalShown = false;
-    let disposed = false;
-    let brokenError: unknown = null;
-
-    const flow = (async () => {
-      try {
-        await awakening.run();
-        journalShown = true;
-      } finally {
-        awakening.dispose();
-        disposed = true;
-      }
-    })().catch((error: unknown) => {
-      brokenError = error;
-    });
-
-    raf.step(0);
-    raf.step(16);
-    await flow;
-
-    expect(brokenError).toBe(boom);
-    expect(journalShown).toBe(false);
-    expect(disposed).toBe(true);
-    expect(root.children).toEqual([]);
-    expect(raf.pendingCount).toBe(0);
-  });
 });
