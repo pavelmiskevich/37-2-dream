@@ -96,7 +96,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   // A phone would dim and lock its screen during a dream nobody touches.
   const wakeLock = createWakeLockController({
     wakeLock: 'wakeLock' in navigator ? navigator.wakeLock : null,
-    canHold: () => phase === 'dreaming' || phase === 'waking',
+    canHold: () => (phase === 'dreaming' || phase === 'waking') && !document.hidden,
   });
   const keepAwake = () => wakeLock.acquire();
   const letSleep = () => wakeLock.release();

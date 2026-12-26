@@ -281,4 +281,118 @@ describe('createWakeLockController', () => {
     controller.release();
     expect(sentinel.released).toBe(true);
   });
+
+  it('retries once when an in-flight request rejects after a newer acquire() call', async () => {
+    const first = createDeferred<FakeSentinel>();
+    const second = createDeferred<FakeSentinel>();
+    const request = vi
+      .fn<WakeLockLike['request']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const controller = createWakeLockController({
+      wakeLock: { request },
+      canHold: () => true,
+    });
+
+    controller.acquire();
+    // Returning from background / pressing "Продолжить" while first request is still pending.
+    controller.acquire();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    first.reject(new Error('tab was hidden'));
+    await flushMicrotasks();
+
+    expect(request).toHaveBeenCalledTimes(2);
+    const fresh = createFakeSentinel();
+    second.resolve(fresh);
+    await flushMicrotasks();
+    expect(fresh.released).toBe(false);
+
+    controller.release();
+    expect(fresh.released).toBe(true);
+  });
+
+  it('does not loop retries when the retried request also rejects', async () => {
+    const first = createDeferred<FakeSentinel>();
+    const second = createDeferred<FakeSentinel>();
+    const request = vi
+      .fn<WakeLockLike['request']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const controller = createWakeLockController({
+      wakeLock: { request },
+      canHold: () => true,
+    });
+
+    controller.acquire();
+    controller.acquire();
+    first.reject(new Error('first failed'));
+    await flushMicrotasks();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    second.reject(new Error('second failed'));
+    await flushMicrotasks();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries once when an in-flight request resolves already released after a newer acquire() call', async () => {
+    const first = createDeferred<FakeSentinel>();
+    const second = createDeferred<FakeSentinel>();
+    const request = vi
+      .fn<WakeLockLike['request']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const controller = createWakeLockController({
+      wakeLock: { request },
+      canHold: () => true,
+    });
+
+    controller.acquire();
+    controller.acquire();
+
+    const releasedLock = createFakeSentinel();
+    releasedLock.emitRelease();
+    first.resolve(releasedLock);
+    await flushMicrotasks();
+
+    expect(request).toHaveBeenCalledTimes(2);
+    const fresh = createFakeSentinel();
+    second.resolve(fresh);
+    await flushMicrotasks();
+    expect(fresh.released).toBe(false);
+
+    controller.release();
+    expect(fresh.released).toBe(true);
+  });
+
+  it('cancels a pending retry when entering the journal or calling release()', async () => {
+    const first = createDeferred<FakeSentinel>();
+    let canHold = true;
+    const request = vi.fn<WakeLockLike['request']>().mockReturnValueOnce(first.promise);
+    const controller = createWakeLockController({
+      wakeLock: { request },
+      canHold: () => canHold,
+    });
+
+    controller.acquire();
+    controller.acquire();
+    // Moving to the journal cancels the retry.
+    canHold = false;
+    first.reject(new Error('failed'));
+    await flushMicrotasks();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Calling release() also cancels the retry even when canHold() stays true.
+    canHold = true;
+    const second = createDeferred<FakeSentinel>();
+    request.mockReturnValueOnce(second.promise);
+    controller.acquire();
+    controller.acquire();
+    controller.release();
+    const stale = createFakeSentinel();
+    stale.emitRelease();
+    second.resolve(stale);
+    await flushMicrotasks();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
 });
