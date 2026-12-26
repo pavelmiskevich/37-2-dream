@@ -74,7 +74,10 @@ describe('jobs', () => {
   it('matches Scene.generation_seed() for stills with and without an explicit seed (#169)', () => {
     assert.equal(defaultStillSeed('thermometer-corridor-endless'), 2145213146);
     const seedless = catalog.scenes.filter((s) => s.seed === undefined);
-    assert.equal(seedless.length, 14);
+    // A routine seed replacement shrinks this list, so the count is not pinned:
+    // require only that the computed-seed path stays exercised. The invariant
+    // that must not break is every still's seed against library.json, below.
+    assert.ok(seedless.length > 0, 'the catalog has no seedless scenes left to check defaultStillSeed against');
     for (const scene of seedless) {
       const seed = stillSeed(scene);
       assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 31, scene.id);
