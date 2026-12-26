@@ -24,8 +24,8 @@ import { showBrokenScreen } from './broken-screen';
 import { DreamStartError, failureMessage, soundStoppedBySystem } from './failure';
 import { SLEEP_UNAVAILABLE } from './lines';
 import { createPauseScreen } from './pause-screen';
-import { DEFAULT_LENGTH, dreamUrl, parseDreamQuery, queryWithDream } from './query';
-import { readSettings, writeSettings } from './settings';
+import { DEFAULT_LENGTH, dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream, queryWithoutNoFlash } from './query';
+import { readSessionNoFlash, readSettings, writeSessionNoFlash, writeSettings } from './settings';
 import { createSleepScreen, type SleepChoice } from './sleep-screen';
 import { wakingFrame, wakingSamples } from './waking';
 
@@ -155,9 +155,9 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   const settings = readSettings();
   const library = fetchLibrary(LIBRARY_ROOT);
 
-  const showJournal = (film: DreamFilm, manifest: LibraryManifest) => {
+  const showJournal = async (film: DreamFilm, manifest: LibraryManifest, noFlash: boolean) => {
     const journal = createDreamJournal<FilmSummary>();
-    const entry = journal.record(summarizeFilm(film, manifest), new Date());
+    const entry = await journal.record(summarizeFilm(film, manifest), new Date());
     const blocks = filmJournalCard(entry);
     const link = dreamUrl(seed, film.length, window.location);
     root.dataset.journal = String(entry.number);
@@ -166,8 +166,18 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       onSave: () => saveCardPng(blocks, cardFileName(entry)),
       onCopyLink: () => copyText(link),
       // A new dream of the same length, unlike the last ones (D-021); its screen asks for the click again (D-010).
-      onSleepAgain: () =>
-        window.location.assign(dreamUrl(freshSeed(journal.recentSeeds(RECENT_DREAMS)), film.length, window.location)),
+      onSleepAgain: () => {
+        writeSessionNoFlash(noFlash);
+        window.location.assign(
+          nextDreamUrl(
+            freshSeed(journal.recentSeeds(RECENT_DREAMS)),
+            film.length,
+            window.location,
+            noFlash,
+            readSettings().noFlash,
+          ),
+        );
+      },
     });
   };
 
@@ -251,7 +261,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       letSleep();
       audio?.dispose(JOURNAL_FADE);
       audio = null;
-      showJournal(film, manifest);
+      await showJournal(film, manifest, choice.noFlash);
     } finally {
       // Even if loading, playback, the awakening or the journal breaks, the
       // bedroom overlay, textures, clips and the WebGL context are let go; the
@@ -264,9 +274,17 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     seed,
     temperature: DREAM_TEMPERATURE,
     length: query.length ?? DEFAULT_LENGTH,
-    noFlash: query.noFlash || settings.noFlash,
+    noFlash: initialNoFlash(query.noFlash, settings.noFlash, readSessionNoFlash()),
     onLength: nameDream,
-    onNoFlash: (noFlash) => writeSettings({ noFlash }),
+    onNoFlash: (noFlash) => {
+      writeSettings({ noFlash });
+      writeSessionNoFlash(noFlash);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${queryWithoutNoFlash(window.location.search)}${window.location.hash}`,
+      );
+    },
     onSleep: (choice) => {
       screen.setBusy(true);
       let createdContext: AudioContext | null = null;
