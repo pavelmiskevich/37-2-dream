@@ -149,10 +149,20 @@ function publishLockFile(targetPath, payload, beforePublish) {
   }
 }
 
+function releaseLockFile(filePath, token) {
+  try {
+    const { data } = readLockRecord(filePath);
+    if (data !== null && data.token === token) tryUnlink(filePath);
+  } catch {
+    // Already removed or unreadable; never unlink someone else's lock.
+  }
+}
+
 function tryReclaimLock(lockPath, staleRaw, tool, checkPid, depth = 0) {
   if (depth >= LOCK_RETRIES) return false;
   const reclaimPath = path.join(path.dirname(lockPath), `${path.basename(lockPath)}.reclaim`);
-  if (!publishLockFile(reclaimPath, makeLockPayload(tool, randomBytes(16).toString('hex')))) {
+  const reclaimToken = randomBytes(16).toString('hex');
+  if (!publishLockFile(reclaimPath, makeLockPayload(tool, reclaimToken))) {
     let existing;
     try {
       existing = readLockRecord(reclaimPath);
@@ -182,7 +192,7 @@ function tryReclaimLock(lockPath, staleRaw, tool, checkPid, depth = 0) {
     if (current.raw === staleRaw) tryUnlink(lockPath);
     return true;
   } finally {
-    tryUnlink(reclaimPath);
+    releaseLockFile(reclaimPath, reclaimToken);
   }
 }
 
@@ -225,12 +235,7 @@ export function acquireLock(
       release() {
         if (released) return;
         released = true;
-        try {
-          const { data } = readLockRecord(lockPath);
-          if (data !== null && data.token === token) tryUnlink(lockPath);
-        } catch {
-          // Already removed or unreadable; never unlink someone else's lock.
-        }
+        releaseLockFile(lockPath, token);
       },
     };
   }

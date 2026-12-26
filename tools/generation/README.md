@@ -62,9 +62,10 @@ Seed кадра выводится из его id (или задаётся по�
   возобновления — аварийная остановка с советом проверить вентиляцию.
 - **Файл-замок** `tools/generation/.generate.lock` — общий для `generate.py` и
   `tools/depth/depth.mjs`, поэтому генерация и расчёт глубины не запустятся
-  одновременно. Это атомарный PID-замок (`O_CREAT | O_EXCL` + JSON с `pid`,
-  `tool`, `token`, `startedAt`), одинаково работающий в Python и Node на Windows
-  и Linux; устаревший замок после аварийного падения процесса (мёртвый PID или
+  одновременно. Это атомарный PID-замок (запись JSON с `pid`, `tool`,
+  `token`, `startedAt` во временный файл и публикация через жёсткую ссылку
+  `os.link` / `linkSync`), одинаково работающий в Python и Node на Windows и
+  Linux; устаревший замок после аварийного падения процесса (мёртвый PID или
   битый/пустой файл) автоматически перехватывается через `.reclaim`.
 - **Лог** — `tools/generation/logs/thermal-<profile>.csv` (вне git): время,
   событие (`start`, `work`, `frame`, `rest`, `pause`, `resume`, `batch_break`,

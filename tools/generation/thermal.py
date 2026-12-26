@@ -386,11 +386,23 @@ class FileLock:
         pid = data.get("pid")
         return isinstance(pid, int) and not isinstance(pid, bool) and self._is_pid_alive(pid)
 
+    def _release_file(self, path: Path, token: str) -> None:
+        try:
+            _, data, _ = _read_lock_record(path)
+        except OSError:
+            return
+        if data is not None and data.get("token") == token:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
     def _try_reclaim(self, path: Path, stale_raw: str, depth: int = 0) -> bool:
         if depth >= _LOCK_RETRIES:
             return False
         reclaim = path.with_name(f"{path.name}.reclaim")
-        if not self._publish_file(reclaim, self._make_payload(secrets.token_hex(16))):
+        reclaim_token = secrets.token_hex(16)
+        if not self._publish_file(reclaim, self._make_payload(reclaim_token)):
             try:
                 raw, data, age = _read_lock_record(reclaim)
             except FileNotFoundError:
@@ -415,7 +427,7 @@ class FileLock:
                 path.unlink(missing_ok=True)
             return True
         finally:
-            reclaim.unlink(missing_ok=True)
+            self._release_file(reclaim, reclaim_token)
 
     def acquire(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -449,17 +461,7 @@ class FileLock:
         if self._token is None:
             return
         token, self._token = self._token, None
-        try:
-            _, data, _ = _read_lock_record(self.path)
-        except FileNotFoundError:
-            return
-        except OSError:
-            return
-        if data is not None and data.get("token") == token:
-            try:
-                self.path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        self._release_file(self.path, token)
 
     def __enter__(self) -> "FileLock":
         self.acquire()
