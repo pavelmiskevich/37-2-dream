@@ -448,9 +448,14 @@ class Generator:
             f"{time.monotonic() - started:.1f} s (with rests); text encoder unloaded"
         )
 
-    def load(self) -> None:
+    def load(self, watchdog: thermal.Watchdog | None = None) -> None:
         from diffusers import ZImagePipeline
 
+        def check_watchdog() -> None:
+            if watchdog is not None:
+                watchdog.check()
+
+        check_watchdog()
         started = time.monotonic()
         if self.two_stage:
             from diffusers import AutoencoderKL, FlowMatchEulerDiscreteScheduler, ZImageTransformer2DModel
@@ -470,15 +475,18 @@ class Generator:
                 transformer = ZImageTransformer2DModel.from_pretrained(
                     self.model_id, subfolder="transformer", torch_dtype=self.dtype, device_map=self.device
                 )
+            check_watchdog()
             vae = AutoencoderKL.from_pretrained(self.model_id, subfolder="vae", torch_dtype=self.dtype).to(
                 self.device
             )
+            check_watchdog()
             scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(self.model_id, subfolder="scheduler")
             self.pipe = ZImagePipeline(
                 scheduler=scheduler, vae=vae, text_encoder=None, tokenizer=None, transformer=transformer
             )
         else:
             self.pipe = ZImagePipeline.from_pretrained(self.model_id, torch_dtype=self.dtype)
+            check_watchdog()
             if self.offload:
                 self.pipe.enable_model_cpu_offload(device=self.device)
             else:
@@ -643,8 +651,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.encode_only:
                 print("[gen] prompts encoded; --encode-only: no frames")
                 return 0
-            guard.wait_until_cool()
-            gen.load()
+            # Loading the transformer is heavy model work too: protected, but not a frame.
+            guard.run("load-transformer", lambda wd: gen.load(wd), counts=False)
             for n, scene in enumerate(todo, 1):
                 print(f"[gen] {n}/{len(todo)} {scene.id}")
                 image = guard.run(
