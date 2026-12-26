@@ -95,6 +95,8 @@ vi.mock('./sleep-screen', () => ({
 vi.mock('./settings', () => ({
   readSettings: () => ({ noFlash: false }),
   writeSettings: vi.fn(),
+  readSessionNoFlash: () => null,
+  writeSessionNoFlash: vi.fn(),
 }));
 
 vi.mock('../journal/card', () => ({
