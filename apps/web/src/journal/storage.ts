@@ -236,8 +236,14 @@ export interface DreamJournalOptions {
 
 /**
  * Coordinates concurrent synchronous `localStorage` writes across tabs using
- * per-write claim keys (`${key}:claim:<token>`) and buffered entry keys
- * (`${key}:entry:<token>`) that are consolidated back into `${key}`.
+ * per-write claim keys (`${key}:claim:<token>`) for distinct sequential
+ * numbering and independent entry keys (`${key}:entry:<token>`) for each new
+ * record so one tab can never overwrite another tab's record with a stale
+ * array snapshot.
+ *
+ * Legacy array entries stored under `${key}` (e.g. v1.2) are merged on read
+ * and never rewritten; they are only removed once at least `limit` newer
+ * independent entries supersede every legacy entry.
  *
  * Without an inter-process mutex/CAS in `localStorage`, simultaneous claims
  * rely on monotonic `order` + token tie-breaking and a 30s claim TTL.
@@ -262,7 +268,7 @@ export function createDreamJournal<S extends SeededSummary = SeededSummary>(
     }
   };
 
-  const readBufferedEntries = (store: Storage): BufferedEntryRecord<S>[] => {
+  const readStoredEntries = (store: Storage): BufferedEntryRecord<S>[] => {
     const records: BufferedEntryRecord<S>[] = [];
     for (const storageKey of listKeysWithPrefix(store, entryPrefix)) {
       const raw = safeGetItem(store, storageKey);
@@ -277,24 +283,27 @@ export function createDreamJournal<S extends SeededSummary = SeededSummary>(
             : storageKey.slice(entryPrefix.length);
         records.push({ storageKey, token, entry: toPublicEntry(parsed) });
       } catch {
-        // Ignore malformed buffered entries.
+        // Ignore malformed entry records.
       }
     }
+    records.sort((a, b) => a.entry.number - b.entry.number || a.storageKey.localeCompare(b.storageKey));
     return records;
   };
 
   const readMergedWithTokens = (store: Storage): { entries: JournalEntry<S>[]; bufferedTokens: Set<string> } => {
     const mainEntries = readMainEntries(store);
-    const buffered = readBufferedEntries(store);
+    const independent = readStoredEntries(store);
     return {
-      entries: mergeEntries(mainEntries, buffered),
-      bufferedTokens: new Set(buffered.map((item) => item.token)),
+      entries: mergeEntries(mainEntries, independent),
+      bufferedTokens: new Set(independent.map((item) => item.token)),
     };
   };
 
   const read = (): JournalEntry<S>[] => {
     const store = getStorage(storage);
-    return store ? readMergedWithTokens(store).entries : [];
+    if (!store) return [];
+    const merged = readMergedWithTokens(store).entries;
+    return limit > 0 ? merged.slice(-limit) : [];
   };
 
   const readActiveClaims = (store: Storage, now: number): ActiveClaim[] => {
@@ -316,19 +325,30 @@ export function createDreamJournal<S extends SeededSummary = SeededSummary>(
     }
   };
 
-  const consolidate = (store: Storage, now: number): void => {
-    const buffered = readBufferedEntries(store);
-    const mainEntries = readMainEntries(store);
-    const merged = mergeEntries(mainEntries, buffered);
-    const trimmed = limit > 0 ? merged.slice(-limit) : [];
-    if (!safeSetItem(store, key, JSON.stringify(trimmed))) {
-      // Keep buffered entries so readers still see them until storage recovers.
+  /** Monotone cleanup: deletes only strictly-obsolete keys so concurrent tabs never drop recent entries. */
+  const prune = (store: Storage, now: number): void => {
+    removeExpiredClaims(store, now);
+    const independent = readStoredEntries(store);
+    if (limit <= 0) {
+      for (const item of independent) {
+        safeRemoveItem(store, item.storageKey);
+      }
+      safeRemoveItem(store, key);
       return;
     }
-    for (const item of buffered) {
-      safeRemoveItem(store, item.storageKey);
+    if (independent.length > limit) {
+      const obsolete = independent.slice(0, independent.length - limit);
+      for (const item of obsolete) {
+        safeRemoveItem(store, item.storageKey);
+      }
     }
-    removeExpiredClaims(store, now);
+    if (independent.length >= limit) {
+      const minKept = independent[independent.length - limit]!.entry.number;
+      const mainEntries = readMainEntries(store);
+      if (mainEntries.length > 0 && mainEntries.every((entry) => entry.number < minKept)) {
+        safeRemoveItem(store, key);
+      }
+    }
   };
 
   return {
@@ -391,7 +411,7 @@ export function createDreamJournal<S extends SeededSummary = SeededSummary>(
       }
 
       safeRemoveItem(store, claimKey);
-      consolidate(store, now);
+      prune(store, now);
       return entry;
     },
   };

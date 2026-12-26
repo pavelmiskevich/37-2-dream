@@ -34,12 +34,24 @@ function brokenStorage(): Storage {
   };
 }
 
-/** Lists service keys created for concurrent coordination under a journal prefix. */
-function serviceKeys(storage: Storage, prefix = JOURNAL_STORAGE_KEY): string[] {
+/** Lists active claim keys created for concurrent coordination under a journal prefix. */
+function claimKeys(storage: Storage, prefix = JOURNAL_STORAGE_KEY): string[] {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (key && (key.startsWith(`${prefix}:claim:`) || key.startsWith(`${prefix}:entry:`))) {
+    if (key && key.startsWith(`${prefix}:claim:`)) {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/** Lists independent entry keys stored under a journal prefix. */
+function entryKeys(storage: Storage, prefix = JOURNAL_STORAGE_KEY): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (key && key.startsWith(`${prefix}:entry:`)) {
       keys.push(key);
     }
   }
@@ -101,7 +113,8 @@ describe('createDreamJournal', () => {
     expect(first).toMatchObject({ number: 1, seed: seeds[0], date: '2026-10-02T21:00:00.000Z' });
     expect(second.number).toBe(2);
     expect(journal.nextNumber()).toBe(3);
-    expect(serviceKeys(storage)).toEqual([]);
+    expect(claimKeys(storage)).toEqual([]);
+    expect(entryKeys(storage)).toHaveLength(2);
     // A new page (a new journal object) reads the same.
     const again = createDreamJournal(() => storage);
     expect(again.entries()).toEqual([first, second]);
@@ -116,7 +129,8 @@ describe('createDreamJournal', () => {
     for (let i = 0; i < 5; i++) journal.record(summaryOf(i), date);
     expect(journal.entries().map((entry) => entry.number)).toEqual([3, 4, 5]);
     expect(journal.nextNumber()).toBe(6);
-    expect(serviceKeys(storage)).toEqual([]);
+    expect(claimKeys(storage)).toEqual([]);
+    expect(entryKeys(storage)).toHaveLength(3);
   });
 
   it('preserves both records and assigns distinct sequential numbers when two tabs interleave', () => {
@@ -138,14 +152,75 @@ describe('createDreamJournal', () => {
 
       expect(secondEntry, testCase.label).toBeDefined();
       expect([firstEntry.number, secondEntry!.number].sort((a, b) => a - b), testCase.label).toEqual([1, 2]);
-      expect(secondTab.entries(), testCase.label).toEqual(
-        [firstEntry, secondEntry!].sort((a, b) => a.number - b.number),
-      );
-      expect(secondTab.recentSeeds(5), testCase.label).toEqual(
-        [firstEntry, secondEntry!].sort((a, b) => a.number - b.number).map((entry) => entry.seed),
-      );
-      expect(serviceKeys(shared), testCase.label).toEqual([]);
+      const expected = [firstEntry, secondEntry!].sort((a, b) => a.number - b.number);
+      const freshReader = createDreamJournal(() => shared);
+      expect(freshReader.entries(), testCase.label).toEqual(expected);
+      expect(freshReader.recentSeeds(5), testCase.label).toEqual(expected.map((entry) => entry.seed));
+      expect(claimKeys(shared), testCase.label).toEqual([]);
+      expect(entryKeys(shared), testCase.label).toHaveLength(2);
     }
+  });
+
+  it('preserves both records when a second tab completes right before the first tab prunes (legacy readIndex 3)', () => {
+    const shared = memoryStorage();
+    shared.setItem(
+      JOURNAL_STORAGE_KEY,
+      JSON.stringify([{ number: 1, seed: seeds[0], date: '2026-10-01T00:00:00.000Z', summary: summaryOf(0) }]),
+    );
+    const secondTab = createDreamJournal(() => shared, { limit: 2 });
+    let secondEntry: ReturnType<typeof secondTab.record> | undefined;
+    // After writing its own independent entry (limit=2: legacy #1 + new entry),
+    // the first tab may read the main key again during cleanup (readIndex 3).
+    const firstView = interceptingStorage(shared, JOURNAL_STORAGE_KEY, 3, true, () => {
+      secondEntry = secondTab.record(summaryOf(2), date);
+    });
+    const firstTab = createDreamJournal(() => firstView, { limit: 2 });
+    const firstEntry = firstTab.record(summaryOf(1), date);
+
+    const freshReader = createDreamJournal(() => shared, { limit: 2 });
+    if (secondEntry) {
+      expect([firstEntry.number, secondEntry.number].sort((a, b) => a - b)).toEqual([2, 3]);
+      expect(freshReader.entries().map((entry) => entry.number)).toEqual([2, 3]);
+      expect(entryKeys(shared)).toHaveLength(2);
+    } else {
+      // If cleanup no longer touches the main key, record a second tab right after the first tab wrote its entry.
+      const followUp = secondTab.record(summaryOf(2), date);
+      expect([firstEntry.number, followUp.number]).toEqual([2, 3]);
+      expect(freshReader.entries().map((entry) => entry.number)).toEqual([2, 3]);
+      expect(entryKeys(shared)).toHaveLength(2);
+    }
+    expect(claimKeys(shared)).toEqual([]);
+
+    // Directly model the review race: tab B completes between tab A writing its entry key and running cleanup.
+    const raceShared = memoryStorage();
+    const tabB = createDreamJournal(() => raceShared);
+    let tabBEntry: ReturnType<typeof tabB.record> | undefined;
+    let intercepted = false;
+    const raceView: Storage = {
+      get length() {
+        return raceShared.length;
+      },
+      clear: () => raceShared.clear(),
+      getItem: (key) => raceShared.getItem(key),
+      key: (index) => raceShared.key(index),
+      removeItem: (key) => raceShared.removeItem(key),
+      setItem: (key, value) => {
+        raceShared.setItem(key, value);
+        if (!intercepted && key.startsWith(`${JOURNAL_STORAGE_KEY}:entry:`)) {
+          intercepted = true;
+          tabBEntry = tabB.record(summaryOf(1), date);
+        }
+      },
+    };
+    const tabA = createDreamJournal(() => raceView);
+    const tabAEntry = tabA.record(summaryOf(0), date);
+
+    expect(intercepted).toBe(true);
+    expect(tabBEntry).toBeDefined();
+    expect([tabAEntry.number, tabBEntry!.number].sort((a, b) => a - b)).toEqual([1, 2]);
+    expect(createDreamJournal(() => raceShared).entries().map((entry) => entry.number)).toEqual([1, 2]);
+    expect(claimKeys(raceShared)).toEqual([]);
+    expect(entryKeys(raceShared)).toHaveLength(2);
   });
 
   it('preserves existing entries and respects limit under concurrent interleaving', () => {
@@ -165,27 +240,31 @@ describe('createDreamJournal', () => {
     expect(secondEntry).toBeDefined();
     expect([firstEntry.number, secondEntry!.number].sort((a, b) => a - b)).toEqual([3, 4]);
     const expectedAll = [existing1, existing2, firstEntry, secondEntry!].sort((a, b) => a.number - b.number);
-    expect(seedJournal.entries()).toEqual(expectedAll);
-    expect(seedJournal.recentSeeds(5)).toEqual(expectedAll.map((entry) => entry.seed));
-    expect(serviceKeys(shared)).toEqual([]);
+    expect(createDreamJournal(() => shared).entries()).toEqual(expectedAll);
+    expect(createDreamJournal(() => shared).recentSeeds(5)).toEqual(expectedAll.map((entry) => entry.seed));
+    expect(claimKeys(shared)).toEqual([]);
 
-    const limitedShared = memoryStorage();
-    const limitedSeed = createDreamJournal(() => limitedShared, { limit: 3 });
-    limitedSeed.record(summaryOf(0), date);
-    limitedSeed.record(summaryOf(1), date);
-    const limitedSecond = createDreamJournal(() => limitedShared, { limit: 3 });
-    let limitedSecondEntry: ReturnType<typeof limitedSecond.record> | undefined;
-    const limitedView = interceptingStorage(limitedShared, JOURNAL_STORAGE_KEY, 2, true, () => {
-      limitedSecondEntry = limitedSecond.record(summaryOf(2), date);
-    });
-    const limitedFirst = createDreamJournal(() => limitedView, { limit: 3 });
-    const limitedFirstEntry = limitedFirst.record(summaryOf(0), date);
+    for (const readIndex of [2, 3]) {
+      const limitedShared = memoryStorage();
+      const limitedSeed = createDreamJournal(() => limitedShared, { limit: 3 });
+      limitedSeed.record(summaryOf(0), date);
+      limitedSeed.record(summaryOf(1), date);
+      const limitedSecond = createDreamJournal(() => limitedShared, { limit: 3 });
+      let limitedSecondEntry: ReturnType<typeof limitedSecond.record> | undefined;
+      const limitedView = interceptingStorage(limitedShared, JOURNAL_STORAGE_KEY, readIndex, true, () => {
+        limitedSecondEntry = limitedSecond.record(summaryOf(2), date);
+      });
+      const limitedFirst = createDreamJournal(() => limitedView, { limit: 3 });
+      const limitedFirstEntry = limitedFirst.record(summaryOf(0), date);
 
-    expect(limitedSecondEntry).toBeDefined();
-    expect([limitedFirstEntry.number, limitedSecondEntry!.number].sort((a, b) => a - b)).toEqual([3, 4]);
-    expect(limitedSeed.entries().map((entry) => entry.number)).toEqual([2, 3, 4]);
-    expect(limitedSeed.nextNumber()).toBe(5);
-    expect(serviceKeys(limitedShared)).toEqual([]);
+      expect(limitedSecondEntry).toBeDefined();
+      expect([limitedFirstEntry.number, limitedSecondEntry!.number].sort((a, b) => a - b)).toEqual([3, 4]);
+      const freshLimited = createDreamJournal(() => limitedShared, { limit: 3 });
+      expect(freshLimited.entries().map((entry) => entry.number)).toEqual([2, 3, 4]);
+      expect(freshLimited.nextNumber()).toBe(5);
+      expect(claimKeys(limitedShared)).toEqual([]);
+      expect(entryKeys(limitedShared)).toHaveLength(3);
+    }
   });
 
   it('ignores expired claims older than 30s and respects fresh active claims', () => {
@@ -197,7 +276,7 @@ describe('createDreamJournal', () => {
     );
     const journal = createDreamJournal(() => shared);
     expect(journal.record(summaryOf(0), date).number).toBe(1);
-    expect(serviceKeys(shared)).toEqual([]);
+    expect(claimKeys(shared)).toEqual([]);
 
     const freshShared = memoryStorage();
     freshShared.setItem(
@@ -264,7 +343,7 @@ describe('createDreamJournal', () => {
     expect(journal.entries()).toHaveLength(1);
   });
 
-  it('cleans up its claim when buffered entry write hits quota and retains buffer when consolidation hits quota', () => {
+  it('cleans up its claim when entry write hits quota', () => {
     const entryFailStorage = memoryStorage();
     const entryFailJournal = createDreamJournal(() => entryFailStorage);
     const originalSetEntry = entryFailStorage.setItem.bind(entryFailStorage);
@@ -275,20 +354,8 @@ describe('createDreamJournal', () => {
       originalSetEntry(key, value);
     };
     expect(entryFailJournal.record(summaryOf(0), date).number).toBe(1);
-    expect(serviceKeys(entryFailStorage)).toEqual([]);
-
-    const consolidateFailStorage = memoryStorage();
-    const consolidateFailJournal = createDreamJournal(() => consolidateFailStorage);
-    consolidateFailJournal.record(summaryOf(0), date);
-    const originalSetConsolidate = consolidateFailStorage.setItem.bind(consolidateFailStorage);
-    consolidateFailStorage.setItem = (key, value) => {
-      if (key === JOURNAL_STORAGE_KEY) {
-        throw new DOMException('Quota exceeded', 'QuotaExceededError');
-      }
-      originalSetConsolidate(key, value);
-    };
-    expect(consolidateFailJournal.record(summaryOf(1), date).number).toBe(2);
-    expect(consolidateFailJournal.entries().map((entry) => entry.number)).toEqual([1, 2]);
+    expect(claimKeys(entryFailStorage)).toEqual([]);
+    expect(entryKeys(entryFailStorage)).toEqual([]);
   });
 
   it('ignores garbage in the storage', () => {
