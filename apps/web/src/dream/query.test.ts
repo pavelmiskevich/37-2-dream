@@ -26,9 +26,14 @@ function tabState(sessionStorage: () => Storage | null) {
   return {
     read: () => readSessionNoFlash(sessionStorage, () => windowName),
     write: (noFlash: boolean) =>
-      writeSessionNoFlash(noFlash, sessionStorage, (value) => {
-        windowName = value;
-      }),
+      writeSessionNoFlash(
+        noFlash,
+        sessionStorage,
+        (value) => {
+          windowName = value;
+        },
+        () => windowName,
+      ),
     get windowName() {
       return windowName;
     },
