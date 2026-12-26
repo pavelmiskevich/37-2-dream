@@ -501,12 +501,64 @@ describe('generateFilm: manifest validation (#89)', () => {
   });
 
   it('never casts a clip without duration directly in createCaster', () => {
-    const still = assets.get('yard-night-swing')!;
     const badClip = clipAsset('clip-missing-duration');
     const seed = SNAPSHOT_SEEDS[0]!;
-    const caster = createCaster([still, badClip], generateProfile(profileRng(seed)), filmRng(seed, 'short', 'cast'));
-    for (let i = 0; i < 20; i++) {
-      expect(caster.pick({ shotIndex: i, role: 'build', ms: 1000 }).id).toBe(still.id);
-    }
+    const caster = createCaster([badClip], generateProfile(profileRng(seed)), filmRng(seed, 'short', 'cast'));
+    expect(() => caster.pick({ shotIndex: 0, role: 'build', ms: 1000 })).toThrow(RangeError);
+  });
+
+  it('rejects a library with only a single short clip instead of casting it on a longer shot', () => {
+    const shortClip = clipAsset('clip-yard-swing-alone', 0.1);
+    const seed = normalizeSeed('DREAM-0000-0000-0000');
+    expect(() => generateFilm(seed, 'short', { version: 1, assets: [shortClip] })).toThrow(RangeError);
+    expect(() => generateFilm(seed, 'short', { version: 1, assets: [shortClip] })).toThrow(/no library asset fits shot/);
+  });
+
+  it('falls back to fitting frames outside the preferred places when local assets are too short', () => {
+    const shortClip = {
+      ...clipAsset('clip-short-yard', 0.5),
+      tags: { location: 'yard', motifs: [], people: 'none', mood: 'calm', time: 'day' },
+    } satisfies LibraryAsset;
+    const otherStill = {
+      ...assets.get('yard-night-swing')!,
+      id: 'stairwell-still',
+      tags: { location: 'stairwell', motifs: [], people: 'none', mood: 'uneasy', time: 'interior' },
+    } satisfies LibraryAsset;
+    const seed = SNAPSHOT_SEEDS[0]!;
+    const caster = createCaster(
+      [shortClip, otherStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+      ['yard'],
+    );
+    expect(caster.pick({ shotIndex: 0, role: 'build', ms: 2000 }).id).toBe('stairwell-still');
+  });
+
+  it('never casts a short scare clip', () => {
+    const shortScare = {
+      ...clipAsset('clip-short-scare', 0.05),
+      tags: { location: 'yard', motifs: [], people: 'face', mood: 'scare', time: 'night' },
+    } satisfies LibraryAsset;
+    const ordinaryStill = assets.get('yard-night-swing')!;
+    const scareStill = {
+      ...ordinaryStill,
+      id: 'scare-still',
+      tags: { ...ordinaryStill.tags, mood: 'scare' },
+    } satisfies LibraryAsset;
+    const seed = SNAPSHOT_SEEDS[0]!;
+
+    const withoutFittingScare = createCaster(
+      [shortScare, ordinaryStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+    );
+    expect(withoutFittingScare.pick({ shotIndex: 0, role: 'scare', ms: 200 }).id).toBe(ordinaryStill.id);
+
+    const withFittingScare = createCaster(
+      [shortScare, scareStill, ordinaryStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+    );
+    expect(withFittingScare.pick({ shotIndex: 0, role: 'scare', ms: 200 }).id).toBe(scareStill.id);
   });
 });
