@@ -38,8 +38,6 @@ export interface Voice {
   readonly defaultFadeOut: number;
   start(destination: AudioNode, fade: number): void;
   stop(fade: number): void;
-  /** Called on a playing voice by a repeated start event. */
-  resume(): void;
   /** Look-ahead scheduling of periodic events in [now, until). */
   schedule(now: number, until: number): void;
 }
@@ -60,8 +58,6 @@ export class MonitorVoice implements Voice {
   private readonly clock = new PeriodicClock();
   private intensity = 0;
   private wave: PeriodicWave | null = null;
-  /** Beeps scheduled ahead, so silence can cancel the ones not yet heard. */
-  private pending: { at: number; env: GainNode }[] = [];
 
   constructor(private readonly env: VoiceEnv) {}
 
@@ -80,26 +76,11 @@ export class MonitorVoice implements Voice {
     releaseInstance(this.env.ctx, this.out, [], fade);
     this.out = null;
     this.clock.stop();
-    this.pending = [];
-  }
-
-  resume(): void {
-    if (this.out && !this.clock.running) this.clock.start(this.env.ctx.currentTime + 0.03);
   }
 
   setIntensity(value: number): void {
     this.intensity = clamp01(value);
     this.clock.retime(this.env.ctx.currentTime, monitorPeriod(this.intensity));
-  }
-
-  /** Stops beeping and drops beeps that were scheduled but have not started yet. */
-  silence(): void {
-    this.clock.stop();
-    const now = this.env.ctx.currentTime;
-    for (const beep of this.pending) {
-      if (beep.at > now + 0.005) beep.env.disconnect();
-    }
-    this.pending = [];
   }
 
   /** A single calm "пип." into the voice, or straight into `fallback` when the voice is off. */
@@ -112,14 +93,12 @@ export class MonitorVoice implements Voice {
 
   schedule(now: number, until: number): void {
     if (!this.out) return;
-    this.pending = this.pending.filter((beep) => beep.at > now - 0.5);
     for (const at of this.clock.take(now, until, () => monitorPeriod(this.intensity))) {
-      const env = this.playBeep(at, beepShape(this.intensity, this.env.profile.monitor.pitchHz), this.out, 1);
-      this.pending.push({ at, env });
+      this.playBeep(at, beepShape(this.intensity, this.env.profile.monitor.pitchHz), this.out, 1);
     }
   }
 
-  private playBeep(at: number, shape: BeepShape, target: AudioNode, level: number): GainNode {
+  private playBeep(at: number, shape: BeepShape, target: AudioNode, level: number): void {
     const { ctx } = this.env;
     this.wave ??= createHarmonicWave(ctx, BEEP_HARMONICS);
     const osc = ctx.createOscillator();
@@ -135,7 +114,6 @@ export class MonitorVoice implements Voice {
     osc.start(at);
     osc.stop(at + shape.duration + 0.02);
     osc.onended = () => env.disconnect();
-    return env;
   }
 }
 
@@ -217,8 +195,6 @@ export class VentilatorVoice implements Voice {
     this.instance = null;
     this.clock.stop();
   }
-
-  resume(): void {}
 
   /** Takes effect from the next breath; the current one is never cut. */
   setRate(breathsPerMinute: number): void {
@@ -367,8 +343,6 @@ export class VacuumVoice implements Voice {
     this.instance = null;
   }
 
-  resume(): void {}
-
   setTurbine(value: number): void {
     this.turbine = clamp01(value);
     const instance = this.instance;
@@ -430,8 +404,6 @@ export class HumVoice implements Voice {
     releaseInstance(this.env.ctx, this.instance.out, this.instance.sources, fade);
     this.instance = null;
   }
-
-  resume(): void {}
 
   schedule(): void {}
 }
@@ -751,8 +723,6 @@ export class KitchenVoice implements Voice {
     this.instance = null;
     this.next = null;
   }
-
-  resume(): void {}
 
   schedule(now: number, until: number): void {
     const instance = this.instance;

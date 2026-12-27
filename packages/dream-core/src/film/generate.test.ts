@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deepFreeze } from '../freeze';
 import { DREAM_LENGTH_MINUTES, PROFILE_INTENSITY_KEYS, generateProfile } from '../profile';
-import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from '../scenes';
+import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from '../awakening';
 import { normalizeSeed, type DreamSeed } from '../seed';
 import { profileRng } from '../streams';
 import { testSeeds } from '../test-utils';

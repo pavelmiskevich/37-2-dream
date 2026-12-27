@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { parseCli } from './depth.mjs';
+import { MODEL_ID, MODEL_REVISION, parseCli } from './depth.mjs';
 import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
 import { encodeGreyPng, readPngHeader } from './png.mjs';
 import {
@@ -23,6 +23,11 @@ import {
 
 const asset = (id, extra = {}) => ({ id, kind: 'still', file: `stills/${id}.webp`, width: 1280, height: 720, tags: { motifs: [] }, ...extra });
 const text = `${JSON.stringify({ version: 1, assets: [asset('a'), asset('b')] }, null, 2)}\n`;
+
+test('model revision is pinned to an exact commit SHA', () => {
+  assert.equal(MODEL_ID, 'onnx-community/depth-anything-v2-small');
+  assert.match(MODEL_REVISION, /^[0-9a-f]{40}$/);
+});
 
 test('depth maps are half the frame and live in depth/', () => {
   assert.deepEqual(depthSize({ width: 1280, height: 720 }), { width: 640, height: 360 });

@@ -79,21 +79,6 @@ export function cameraAt(move: CameraMove, progress: number, time: number, phase
   return { zoom: Math.max(1, zoom), panX, panY, roll };
 }
 
-/** Change of the camera per second around `time` (for motion blur). */
-export function cameraVelocity(
-  move: CameraMove,
-  duration: number,
-  time: number,
-  phase = 0,
-  dt = 1 / 60,
-): CameraState {
-  const at = (t: number) => cameraAt(move, duration > 0 ? t / duration : 1, t, phase);
-  const a = at(time - dt);
-  const b = at(time + dt);
-  const k = 1 / (2 * dt);
-  return { zoom: (b.zoom - a.zoom) * k, panX: (b.panX - a.panX) * k, panY: (b.panY - a.panY) * k, roll: (b.roll - a.roll) * k };
-}
-
 /** Camera halfway through the move: the depth parallax is measured from it, so it is symmetric. */
 export function cameraRest(move: CameraMove): CameraState {
   const e = moveEase(move.kind, 0.5);

@@ -9,7 +9,7 @@ import { CLIP_HOLD_MS } from './film/generate';
 import { DREAM_PLACES } from './film/places';
 import { DREAM_BEDS } from './film/sound';
 import { PROFILE_INTENSITY_KEYS } from './profile';
-import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from './scenes';
+import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from './awakening';
 
 function expectDeeplyFrozen(value: unknown, label: string, seen = new WeakSet<object>()): void {
   if (value === null || typeof value !== 'object' || seen.has(value)) return;

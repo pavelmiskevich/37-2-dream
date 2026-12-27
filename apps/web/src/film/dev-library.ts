@@ -1,11 +1,11 @@
 import type { LibraryAsset, LibraryManifest } from '@dream/core';
 
 /**
- * A stand-in library for the bench while the real one (#35) is not in the
- * app: the ids and tags of a template manifest (the core's test library, so
- * `generateFilm` cuts a real edit with scares and clips), each pointed at the
- * files of the closest frame that does exist (same kind and location, else
- * same kind, else any still).
+ * A stand-in library for the bench (`&library=fixture`, or when
+ * `/library/library.json` cannot be loaded): the ids and tags of a template
+ * manifest (`TEST_LIBRARY`, so `generateFilm` cuts a real edit with scares and
+ * clips), each pointed at the files of the closest lightweight frame in
+ * `/film-fixture/` (same kind and location, else same kind, else any still).
  */
 export function devLibrary(template: LibraryManifest, frames: LibraryManifest): LibraryManifest {
   const stills = frames.assets.filter((asset) => asset.kind === 'still');

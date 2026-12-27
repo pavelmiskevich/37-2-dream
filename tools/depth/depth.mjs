@@ -29,7 +29,8 @@ import {
 
 /** ONNX weights of depth-anything/Depth-Anything-V2-Small for transformers.js. */
 export const MODEL_ID = 'onnx-community/depth-anything-v2-small';
-export const MODEL_REVISION = 'main';
+/** Exact commit SHA on Hugging Face so depth-map regeneration stays reproducible. */
+export const MODEL_REVISION = '4472b7362082ad9968fee890ca0f1e5aca36b93d';
 export const MODEL_LICENSE = 'Apache-2.0';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

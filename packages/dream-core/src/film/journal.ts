@@ -11,7 +11,7 @@
  * The dream number and the date belong to the app's journal, not to the core.
  */
 import { deepFreeze } from '../freeze';
-import { MOTIF_SOURCES, type AwakeningReason, type DreamMotif, type MotifReveal } from '../scenes';
+import { MOTIF_SOURCES, type AwakeningReason, type DreamMotif, type MotifReveal } from '../awakening';
 import type { DreamSeed } from '../seed';
 import type { FilmEnding } from './ending';
 import type { DreamFilm, DreamLength } from './film';

@@ -1,12 +1,5 @@
 import { DEFAULT_SOUND_LAYER, SOUNDS, type SoundEvent, type SoundId } from '../events';
-import {
-  DEFAULT_LAYER_VOLUMES,
-  LAYERS,
-  mixLayers,
-  type LayerGains,
-  type LayerName,
-  type LayerVolumes,
-} from '../layers';
+import { DEFAULT_LAYER_VOLUMES, LAYERS, mixLayers, type LayerGains, type LayerName } from '../layers';
 import { clamp01 } from '../math';
 import { MUFFLE, muffleCutoff } from '../muffle';
 import { soundProfileFromSeed, type SoundProfile } from '../profile';
@@ -90,7 +83,6 @@ class WebAudioEngine implements AudioEngine {
    */
   private readonly muffle: BiquadFilterNode;
   private readonly layers: Record<LayerName, GainNode>;
-  private readonly volumes: LayerVolumes = { ...DEFAULT_LAYER_VOLUMES };
   private master = 1;
   private readonly voices: {
     monitor: MonitorVoice;
@@ -201,9 +193,6 @@ class WebAudioEngine implements AudioEngine {
       case 'monitor.intensity':
         this.voices.monitor.setIntensity(event.value);
         break;
-      case 'monitor.silence':
-        this.voices.monitor.silence();
-        break;
       case 'monitor.beep':
         this.voices.monitor.beepOnce(this.layers[this.voiceLayer.get('monitor') ?? DEFAULT_SOUND_LAYER.monitor]);
         break;
@@ -233,10 +222,6 @@ class WebAudioEngine implements AudioEngine {
         break;
       case 'wind.stop':
         this.wind.stop();
-        break;
-      case 'layer.volume':
-        this.volumes[event.layer] = clamp01(event.value);
-        this.applyMix();
         break;
       case 'master.volume':
         this.master = clamp01(event.value);
@@ -294,10 +279,7 @@ class WebAudioEngine implements AudioEngine {
 
   private start(sound: SoundId, layer: LayerName, fade: number | undefined): void {
     const voice: Voice = this.voices[sound];
-    if (voice.playing && this.voiceLayer.get(sound) === layer) {
-      voice.resume();
-      return;
-    }
+    if (voice.playing && this.voiceLayer.get(sound) === layer) return;
     // Moving to another layer: the old instance fades out while the new one fades in.
     if (voice.playing) voice.stop(fade ?? voice.defaultFadeOut);
     voice.start(this.soundBus(sound, layer), fade ?? voice.defaultFadeIn);
@@ -389,7 +371,7 @@ class WebAudioEngine implements AudioEngine {
       const layer = this.voiceLayer.get(sound);
       if (layer && this.voices[sound].playing) active.add(layer);
     }
-    return mixLayers(this.volumes, active, this.master);
+    return mixLayers(DEFAULT_LAYER_VOLUMES, active, this.master);
   }
 
   private applyMix(): void {

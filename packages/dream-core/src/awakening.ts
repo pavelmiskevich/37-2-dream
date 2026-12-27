@@ -1,7 +1,6 @@
 /**
- * What is left of the first slice's scene module after the game was removed
- * (D-022, D-029): the registry of intrusions and the plan of the awakening.
- * The dream film (film/) uses both.
+ * Registry of reality intrusions (D-002, D-020) and the plan of the
+ * awakening used by the dream film (`film/`).
  *
  * Content is described by ids, never by display text: the app maps ids to
  * words and sounds.
@@ -85,8 +84,8 @@ export interface AwakeningParams {
 }
 
 const AWAKENING_REASON_CATALOG: Catalog<PlannedAwakeningReason> = deepFreeze([
-  { id: 'tea_brought', baseWeight: 7, rarity: 0, cooldownScenes: 0 },
-  { id: 'unknown', baseWeight: 1, rarity: 0, cooldownScenes: 0 },
+  { id: 'tea_brought', baseWeight: 7, rarity: 0, cooldownShots: 0 },
+  { id: 'unknown', baseWeight: 1, rarity: 0, cooldownShots: 0 },
 ]);
 
 /** Temperature measured on waking up, °C (vision: the fever has broken). */
@@ -100,7 +99,7 @@ export const AWAKENING_TEMPERATURE = 36.9;
  */
 export function generateAwakeningParams(heard: readonly DreamMotif[], rng: Rng): AwakeningParams {
   // The catalog has no cooldowns, so a result always exists.
-  const reason = pickFromCatalog(AWAKENING_REASON_CATALOG, rng, { sceneIndex: 0 });
+  const reason = pickFromCatalog(AWAKENING_REASON_CATALOG, rng, { shotIndex: 0 });
   if (reason === undefined) throw new Error('Catalog has no pickable items.');
   return {
     reason: reason.id,

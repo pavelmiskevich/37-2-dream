@@ -5,7 +5,7 @@
  */
 import { deepFreeze } from '../freeze';
 import type { DreamProfile } from '../profile';
-import type { AwakeningReason, DreamMotif } from '../scenes';
+import type { AwakeningReason, DreamMotif } from '../awakening';
 import type { DreamSeed } from '../seed';
 import type { FilmEnding } from './ending';
 import type { LibraryManifest } from './library';
