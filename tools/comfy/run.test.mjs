@@ -13,7 +13,7 @@ const LIBRARY = resolve(HERE, '../../apps/web/public/library');
 
 /** A ComfyUI stand-in: jobs finish at once unless held or failed. */
 function fakeComfy() {
-  const fake = { events: [], prompts: new Map(), fail: new Map(), hold: false, url: '' };
+  const fake = { events: [], prompts: new Map(), fail: new Map(), failView: new Map(), views: [], hold: false, url: '' };
   const files = ['z_image_turbo_bf16.safetensors', 'qwen_3_4b.safetensors', 'ae.safetensors', 'wan2.2_ti2v_5B_fp16.safetensors', 'umt5_xxl_fp8_e4m3fn_scaled.safetensors', 'wan2.2_vae.safetensors'];
   const prefixOf = (workflow) => Object.values(workflow).find((n) => n.class_type === 'SaveImage' || n.class_type === 'SaveVideo').inputs.filename_prefix;
   const server = createServer(async (req, res) => {
@@ -65,7 +65,17 @@ function fakeComfy() {
       const file = { filename: `${name}_00001_.${video ? 'mp4' : 'png'}`, subfolder: 'dream', type: 'output' };
       return json({ [id]: { outputs: { 9: { images: [file], ...(video ? { animated: [true] } : {}) } }, status: { status_str: 'success', completed: true, messages: [] } } });
     }
-    if (url.pathname === '/view') return res.end(`bytes of ${url.searchParams.get('filename')}`);
+    if (url.pathname === '/view') {
+      const filename = url.searchParams.get('filename');
+      fake.views.push(filename);
+      const left = fake.failView.get(filename) ?? 0;
+      if (left > 0) {
+        fake.failView.set(filename, left - 1);
+        res.statusCode = 500;
+        return res.end('view failed');
+      }
+      return res.end(`bytes of ${filename}`);
+    }
     res.statusCode = 404;
     res.end('not found');
   });
@@ -92,6 +102,8 @@ describe('run: a whole order through a stand-in ComfyUI', () => {
     fake.events.length = 0;
     fake.prompts.clear();
     fake.fail.clear();
+    fake.failView.clear();
+    fake.views.length = 0;
     fake.hold = false;
     dir = mkdtempSync(join(tmpdir(), 'comfy-run-'));
   });
@@ -161,6 +173,58 @@ describe('run: a whole order through a stand-in ComfyUI', () => {
     fake.hold = false;
     assert.equal(await run(path), EXIT.done);
     assert.deepEqual(fake.events, ['queue yard-day-dandelions_1320104', 'free', 'upload', 'queue clip-yard-snow-falling_391007']);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('does not start clips while a failed still still has a retry left', async () => {
+    const path = order({ name: 'mixed-retry', stills: ['yard-day-dandelions'], clips: ['clip-fall-roof-plunge'] });
+    fake.fail.set('yard-day-dandelions_1320104', 1);
+    assert.equal(await run(path), EXIT.again);
+    assert.deepEqual(fake.events, ['queue yard-day-dandelions_1320104']);
+    assert.deepEqual(queued().map((j) => [j.id, j.state, j.attempt]), [['yard-day-dandelions', 'error', 1]]);
+
+    fake.events.length = 0;
+    assert.equal(await run(path), EXIT.done);
+    assert.deepEqual(fake.events, ['queue yard-day-dandelions_1320104', 'free', 'upload', 'queue clip-fall-roof-plunge_391001']);
+    assert.deepEqual(queued().map((j) => [j.id, j.state, j.attempt]).sort(), [
+      ['clip-fall-roof-plunge', 'fetched', 1],
+      ['yard-day-dandelions', 'fetched', 2],
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('unloads models before queueing stills when clips are already in queue.json', async () => {
+    const clipsOnly = order({ name: 'clips-then-still', clips: ['clip-fall-roof-plunge'] });
+    assert.equal(await run(clipsOnly), EXIT.done);
+
+    fake.events.length = 0;
+    const withStill = order({ name: 'clips-then-still', stills: ['yard-day-dandelions'], clips: ['clip-fall-roof-plunge'] });
+    assert.equal(await run(withStill), EXIT.done);
+    assert.deepEqual(fake.events, ['free', 'queue yard-day-dandelions_1320104']);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('saves queue.json after each fetched job so a later /view 500 keeps earlier progress', async () => {
+    const out = join(dir, 'out');
+    await main(['queue', 'still', 'yard-day-dandelions', 'kitchen-day-tea-glass', '--url', fake.url, '--out', out, '--library', LIBRARY]);
+    fake.failView.set('kitchen-day-tea-glass_1320105_00001_.png', 1);
+
+    await assert.rejects(main(['fetch', '--url', fake.url, '--out', out, '--library', LIBRARY]), /500/);
+    assert.ok(existsSync(join(out, 'yard-day-dandelions_1320104.png')));
+    assert.ok(existsSync(join(out, 'yard-day-dandelions_1320104.json')));
+    assert.ok(!existsSync(join(out, 'kitchen-day-tea-glass_1320105.png')));
+    assert.deepEqual(queued().map((j) => [j.id, j.state]), [
+      ['yard-day-dandelions', 'fetched'],
+      ['kitchen-day-tea-glass', 'queued'],
+    ]);
+
+    fake.views.length = 0;
+    assert.equal(await main(['fetch', '--url', fake.url, '--out', out, '--library', LIBRARY]), EXIT.done);
+    assert.deepEqual(fake.views, ['kitchen-day-tea-glass_1320105_00001_.png']);
+    assert.deepEqual(queued().map((j) => [j.id, j.state]), [
+      ['yard-day-dandelions', 'fetched'],
+      ['kitchen-day-tea-glass', 'fetched'],
+    ]);
     rmSync(dir, { recursive: true, force: true });
   });
 });

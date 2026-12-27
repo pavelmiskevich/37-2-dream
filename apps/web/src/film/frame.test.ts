@@ -57,7 +57,10 @@ describe('frameAt', () => {
   });
 });
 
-describe('frameAt over films from generateFilm', () => {
+// Two long films sampled every 50 ms with and without flashes; give a parallel run room.
+const SLOW = 30_000;
+
+describe('frameAt over films from generateFilm', { timeout: SLOW }, () => {
   const library = devLibrary(TEST_LIBRARY, manifest);
   for (const seed of ['DREAM-8F72-A19C-37B2', 'DREAM-C0DE-BEEF-0451']) {
     for (const length of ['short', 'long'] as const) {

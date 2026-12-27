@@ -3,6 +3,7 @@
  * a pure function of the seed, the chosen length and the library manifest;
  * the player only plays it back (D-004, D-005).
  */
+import { deepFreeze } from '../freeze';
 import type { DreamProfile } from '../profile';
 import type { AwakeningReason, DreamMotif } from '../scenes';
 import type { DreamSeed } from '../seed';
@@ -12,10 +13,10 @@ import type { LibraryManifest } from './library';
 export type DreamLength = 'short' | 'long';
 
 /** Target film length, seconds: `short` is exact, `long` is a range. */
-export const DREAM_LENGTH_SECONDS = {
+export const DREAM_LENGTH_SECONDS = deepFreeze({
   short: { min: 37, max: 37 },
   long: { min: 120, max: 180 },
-} as const satisfies Record<DreamLength, { min: number; max: number }>;
+} as const satisfies Record<DreamLength, { min: number; max: number }>);
 
 /** Camera motion over one shot, in frame-relative units. */
 export interface CameraMove {
@@ -65,7 +66,7 @@ export interface Shot {
 }
 
 /** Sounds the film can ask for; the player maps them to the audio engine. */
-export const FILM_SOUNDS = [
+export const FILM_SOUNDS = deepFreeze([
   'monitor',
   'ventilator',
   'vacuum',
@@ -76,7 +77,7 @@ export const FILM_SOUNDS = [
   'stinger',
   'silence',
   'fall_wind',
-] as const;
+] as const);
 export type FilmSound = (typeof FILM_SOUNDS)[number];
 
 export interface SoundCue {

@@ -1,5 +1,5 @@
 {
-  "engineVersion": 16,
+  "engineVersion": 17,
   "seed": "DREAM-8F72-A19C-37B2",
   "length": "long",
   "duration": 162.6,
@@ -1979,7 +1979,7 @@
       }
     },
     {
-      "at": 20.206,
+      "at": 20.506,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2108,7 +2108,7 @@
       }
     },
     {
-      "at": 40.236,
+      "at": 40.351,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2117,7 +2117,7 @@
       }
     },
     {
-      "at": 40.236,
+      "at": 40.351,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2282,7 +2282,7 @@
       }
     },
     {
-      "at": 61.839,
+      "at": 62.3,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2291,7 +2291,7 @@
       }
     },
     {
-      "at": 61.839,
+      "at": 62.3,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2300,7 +2300,7 @@
       }
     },
     {
-      "at": 61.839,
+      "at": 62.3,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -2322,33 +2322,6 @@
       }
     },
     {
-      "at": 65.273,
-      "sound": "hum",
-      "action": "set",
-      "params": {
-        "volume": 0.432,
-        "muffle": 0.6
-      }
-    },
-    {
-      "at": 65.273,
-      "sound": "monitor",
-      "action": "set",
-      "params": {
-        "volume": 0.532,
-        "tempo": 0.404
-      }
-    },
-    {
-      "at": 65.273,
-      "sound": "ventilator",
-      "action": "set",
-      "params": {
-        "volume": 0.462,
-        "rate": 0.483
-      }
-    },
-    {
       "at": 65.717,
       "sound": "silence",
       "action": "stop"
@@ -2359,6 +2332,33 @@
       "action": "hit",
       "params": {
         "volume": 1
+      }
+    },
+    {
+      "at": 65.85,
+      "sound": "hum",
+      "action": "set",
+      "params": {
+        "volume": 0.432,
+        "muffle": 0.6
+      }
+    },
+    {
+      "at": 65.85,
+      "sound": "monitor",
+      "action": "set",
+      "params": {
+        "volume": 0.532,
+        "tempo": 0.404
+      }
+    },
+    {
+      "at": 65.85,
+      "sound": "ventilator",
+      "action": "set",
+      "params": {
+        "volume": 0.462,
+        "rate": 0.483
       }
     },
     {
@@ -2437,7 +2437,7 @@
       }
     },
     {
-      "at": 78.436,
+      "at": 78.529,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2446,7 +2446,7 @@
       }
     },
     {
-      "at": 78.436,
+      "at": 78.529,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2455,7 +2455,7 @@
       }
     },
     {
-      "at": 78.436,
+      "at": 78.529,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -2539,7 +2539,7 @@
       }
     },
     {
-      "at": 92.232,
+      "at": 92.802,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2548,7 +2548,7 @@
       }
     },
     {
-      "at": 92.232,
+      "at": 92.802,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2557,7 +2557,7 @@
       }
     },
     {
-      "at": 92.232,
+      "at": 92.802,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -2669,7 +2669,7 @@
       }
     },
     {
-      "at": 107.039,
+      "at": 107.317,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2678,7 +2678,7 @@
       }
     },
     {
-      "at": 107.039,
+      "at": 107.317,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2687,7 +2687,7 @@
       }
     },
     {
-      "at": 107.039,
+      "at": 107.317,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -2799,7 +2799,7 @@
       }
     },
     {
-      "at": 123.112,
+      "at": 123.222,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2808,7 +2808,7 @@
       }
     },
     {
-      "at": 123.112,
+      "at": 123.222,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2817,7 +2817,7 @@
       }
     },
     {
-      "at": 123.112,
+      "at": 123.222,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -2992,7 +2992,7 @@
       }
     },
     {
-      "at": 144.808,
+      "at": 144.893,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -3001,7 +3001,7 @@
       }
     },
     {
-      "at": 144.808,
+      "at": 144.893,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -3010,7 +3010,7 @@
       }
     },
     {
-      "at": 144.808,
+      "at": 144.893,
       "sound": "ventilator",
       "action": "set",
       "params": {
@@ -3032,33 +3032,6 @@
       }
     },
     {
-      "at": 148.403,
-      "sound": "hum",
-      "action": "set",
-      "params": {
-        "volume": 0.505,
-        "muffle": 0.6
-      }
-    },
-    {
-      "at": 148.403,
-      "sound": "monitor",
-      "action": "set",
-      "params": {
-        "volume": 0.605,
-        "tempo": 0.567
-      }
-    },
-    {
-      "at": 148.403,
-      "sound": "ventilator",
-      "action": "set",
-      "params": {
-        "volume": 0.527,
-        "rate": 0.597
-      }
-    },
-    {
       "at": 148.591,
       "sound": "silence",
       "action": "stop"
@@ -3069,6 +3042,33 @@
       "action": "hit",
       "params": {
         "volume": 1
+      }
+    },
+    {
+      "at": 148.73,
+      "sound": "hum",
+      "action": "set",
+      "params": {
+        "volume": 0.505,
+        "muffle": 0.6
+      }
+    },
+    {
+      "at": 148.73,
+      "sound": "monitor",
+      "action": "set",
+      "params": {
+        "volume": 0.605,
+        "tempo": 0.567
+      }
+    },
+    {
+      "at": 148.73,
+      "sound": "ventilator",
+      "action": "set",
+      "params": {
+        "volume": 0.527,
+        "rate": 0.597
       }
     },
     {
