@@ -578,6 +578,13 @@ describe('generateFilm: manifest validation (#89)', () => {
       const film = generateFilm(seed, 'long', library);
       for (const shot of film.shots) expect(shot.scare).toBe(assetOf(shot).tags.mood === 'scare');
       expect(film.sounds.some((cue) => cue.sound === 'stinger')).toBe(false);
+      // Beat timing is unchanged by casting. Each anticipation still needs
+      // to end at the missing scare, without ducking the mix for it.
+      const inserts = generateFilm(seed, 'long', TEST_LIBRARY).shots.filter((shot) => shot.scare);
+      const breath = film.sounds.filter((cue) => cue.sound === 'breath');
+      expect(breath.map((cue) => cue.action)).toEqual(inserts.flatMap(() => ['start', 'stop']));
+      expect(breath.filter((cue) => cue.action === 'stop').map((cue) => cue.at)).toEqual(inserts.map((shot) => shot.start));
+      expect(film.sounds.some((cue) => cue.sound === 'silence' && cue.params?.depth === 1)).toBe(false);
     }
   });
 });

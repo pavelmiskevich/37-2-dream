@@ -262,8 +262,10 @@ export function planSound(
         cue(beat.start + roar, 'vacuum', 'set', bedParams('vacuum', beat.start + roar));
       }
     }
-    if (beat.role === 'scare' && castScares.has(beat)) {
+    if (beat.role === 'scare') {
+      // Anticipation always started the breath. Without a scare, hush is zero.
       cue(beat.start - hush, 'breath', 'stop');
+      if (!castScares.has(beat)) continue;
       cue(beat.start - hush, 'silence', 'start', { depth: 1 });
       cue(beat.start, 'silence', 'stop');
       cue(beat.start, 'stinger', 'hit', { volume: 1 });
