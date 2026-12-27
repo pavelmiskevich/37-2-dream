@@ -10,6 +10,7 @@
  * own stream, so summarising never changes a film (no `ENGINE_VERSION` bump).
  * The dream number and the date belong to the app's journal, not to the core.
  */
+import { deepFreeze } from '../freeze';
 import { MOTIF_SOURCES, type AwakeningReason, type DreamMotif, type MotifReveal } from '../scenes';
 import type { DreamSeed } from '../seed';
 import type { FilmEnding } from './ending';
@@ -21,7 +22,7 @@ import { filmRng } from './streams';
 export type FilmStrangeObject = { kind: 'motif'; motif: MotifTag } | { kind: 'location'; location: LocationTag };
 
 /** Locations that are a thing rather than a place, so they can be the strangest object. */
-export const OBJECT_LOCATIONS: readonly LocationTag[] = ['jam_jar', 'elevator'];
+export const OBJECT_LOCATIONS: readonly LocationTag[] = deepFreeze(['jam_jar', 'elevator']);
 
 /** What the journal reveals about one motif heard in a film. */
 export interface FilmHeardMotif extends MotifReveal {

@@ -25,6 +25,7 @@
  * #155) count as one frame for all of that (#158).
  */
 import { pickFromCatalog, weightedPick, type CatalogItem } from '../catalog';
+import { deepFreeze } from '../freeze';
 import { clamp, lerp } from '../math';
 import type { DreamProfile, ProfileIntensityKey } from '../profile';
 import type { Rng } from '../rng';
@@ -33,18 +34,18 @@ import { isWakingFrame, subjectsOf, type LibraryAsset, type LocationTag, type Mo
 
 type Leaning = 'medical' | 'soviet' | 'domestic' | 'physics' | 'absurd';
 
-const LEANING_KEY: Readonly<Record<Leaning, ProfileIntensityKey>> = {
+const LEANING_KEY: Readonly<Record<Leaning, ProfileIntensityKey>> = deepFreeze({
   medical: 'medicalIntensity',
   soviet: 'sovietIntensity',
   domestic: 'domesticIntensity',
   physics: 'physicsInstability',
   absurd: 'absurdity',
-};
+});
 
 type Leanings = Readonly<Partial<Record<Leaning, number>>>;
 
 /** Which sides of the profile pull a location into the dream (spec §4). */
-export const LOCATION_LEANINGS: Readonly<Record<LocationTag, Leanings>> = {
+export const LOCATION_LEANINGS: Readonly<Record<LocationTag, Leanings>> = deepFreeze({
   yard: { soviet: 1 },
   stairwell: { soviet: 1 },
   stairs: { soviet: 0.5, physics: 1 },
@@ -54,10 +55,10 @@ export const LOCATION_LEANINGS: Readonly<Record<LocationTag, Leanings>> = {
   bedroom: { domestic: 1, medical: 0.3 },
   kitchen: { domestic: 1 },
   elevator: { soviet: 0.6, physics: 0.6 },
-};
+});
 
 /** Which sides of the profile pull a motif into the dream. */
-export const MOTIF_LEANINGS: Readonly<Record<MotifTag, Leanings>> = {
+export const MOTIF_LEANINGS: Readonly<Record<MotifTag, Leanings>> = deepFreeze({
   swing: { soviet: 1 },
   vacuum_woman: { domestic: 1, soviet: 0.4 },
   ventilator: { medical: 1 },
@@ -69,7 +70,7 @@ export const MOTIF_LEANINGS: Readonly<Record<MotifTag, Leanings>> = {
   snake: { absurd: 0.8, domestic: 0.3, medical: 0.3 },
   giant_shapes: { physics: 1, absurd: 0.8 },
   fall: { physics: 1, soviet: 0.3 },
-};
+});
 
 /** `+`, `++`, `+++` of the compatibility matrix (spec §19). */
 const PLUS = 1.3;
@@ -83,7 +84,7 @@ type Tag = LocationTag | MotifTag;
  * are the matrix itself in library tags; the rest extend it to the tags the
  * library has.
  */
-export const COMPATIBILITY: readonly (readonly [Tag, Tag, number])[] = [
+export const COMPATIBILITY: readonly (readonly [Tag, Tag, number])[] = deepFreeze([
   // Spec §19.
   ['yard', 'swing', PLUS3],
   ['yard', 'vacuum_woman', PLUS2],
@@ -114,9 +115,9 @@ export const COMPATIBILITY: readonly (readonly [Tag, Tag, number])[] = [
   ['stairs', 'fall', PLUS2],
   ['elevator', 'fall', PLUS2],
   ['yard', 'fall', PLUS],
-];
+]);
 
-const MOOD_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<Exclude<MoodTag, 'scare'>, number>>>> = {
+const MOOD_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<Exclude<MoodTag, 'scare'>, number>>>> = deepFreeze({
   opening: { calm: 3, uneasy: 2, dread: 0.5 },
   build: { calm: 0.8, uneasy: 3, dread: 1.5 },
   anticipation: { calm: 0.5, uneasy: 2, dread: 2.5 },
@@ -125,9 +126,9 @@ const MOOD_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<Exclude<MoodTag, '
   scare: { calm: 0, uneasy: 0, dread: 0 },
   recovery: { calm: 2, uneasy: 2, dread: 0.7 },
   climax: { calm: 0.3, uneasy: 1.5, dread: 3 },
-};
+});
 
-const PEOPLE_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<PeopleTag, number>>>> = {
+const PEOPLE_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<PeopleTag, number>>>> = deepFreeze({
   opening: { none: 1.5, distant: 1, face: 0.4 },
   build: { none: 1, distant: 1.3, face: 0.8 },
   // Waiting is best in an empty space.
@@ -138,7 +139,7 @@ const PEOPLE_WEIGHTS: Readonly<Record<BeatRole, Readonly<Record<PeopleTag, numbe
   scare: { none: 1, distant: 1, face: 1.5 },
   recovery: { none: 1.5, distant: 1, face: 0.5 },
   climax: { none: 0.8, distant: 1.2, face: 1.6 },
-};
+});
 
 /** Weight of a set of leanings for a profile: from ×0.25 (absent) to ×3 (strong). */
 function leaningWeight(leanings: Leanings, profile: DreamProfile): number {

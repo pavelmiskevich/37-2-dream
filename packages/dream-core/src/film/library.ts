@@ -4,7 +4,9 @@
  * reads the manifest as data; files live in the web app.
  */
 
-export const LOCATION_TAGS = [
+import { deepFreeze } from '../freeze';
+
+export const LOCATION_TAGS = deepFreeze([
   'yard',
   'stairwell',
   'stairs',
@@ -14,10 +16,10 @@ export const LOCATION_TAGS = [
   'bedroom',
   'kitchen',
   'elevator',
-] as const;
+] as const);
 export type LocationTag = (typeof LOCATION_TAGS)[number];
 
-export const MOTIF_TAGS = [
+export const MOTIF_TAGS = deepFreeze([
   'swing',
   'vacuum_woman',
   'ventilator',
@@ -29,17 +31,17 @@ export const MOTIF_TAGS = [
   'snake',
   'giant_shapes',
   'fall',
-] as const;
+] as const);
 export type MotifTag = (typeof MOTIF_TAGS)[number];
 
-export const PEOPLE_TAGS = ['none', 'distant', 'face'] as const;
+export const PEOPLE_TAGS = deepFreeze(['none', 'distant', 'face'] as const);
 export type PeopleTag = (typeof PEOPLE_TAGS)[number];
 
 /** How the frame feels; `scare` frames are only used as scares. */
-export const MOOD_TAGS = ['calm', 'uneasy', 'dread', 'scare'] as const;
+export const MOOD_TAGS = deepFreeze(['calm', 'uneasy', 'dread', 'scare'] as const);
 export type MoodTag = (typeof MOOD_TAGS)[number];
 
-export const TIME_TAGS = ['night', 'dusk', 'day', 'interior'] as const;
+export const TIME_TAGS = deepFreeze(['night', 'dusk', 'day', 'interior'] as const);
 export type TimeTag = (typeof TIME_TAGS)[number];
 
 export interface AssetTags {

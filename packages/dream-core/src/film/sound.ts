@@ -23,6 +23,7 @@
  * `stop` cues at the end of the film end every bed it started except the
  * kitchen, which belongs to the waking flat.
  */
+import { deepFreeze } from '../freeze';
 import { lerp, round } from '../math';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
@@ -40,15 +41,15 @@ export interface TimedShot {
 }
 
 /** Beds: continuous sounds that may run through the film, and what shows their source. */
-const BEDS = ['monitor', 'ventilator', 'vacuum'] as const satisfies readonly (FilmSound & DreamMotif)[];
+const BEDS = deepFreeze(['monitor', 'ventilator', 'vacuum'] as const satisfies readonly (FilmSound & DreamMotif)[]);
 type Bed = (typeof BEDS)[number];
 
 /** What shows the source of a bed: a frame with its motif (a hospital corridor alone is not a monitor, #78). */
-const BED_SOURCES: Readonly<Record<Bed, readonly MotifTag[]>> = {
+const BED_SOURCES: Readonly<Record<Bed, readonly MotifTag[]>> = deepFreeze({
   monitor: ['monitor'],
   ventilator: ['ventilator'],
   vacuum: ['vacuum_woman'],
-};
+});
 
 /**
  * Every dream has a sound of its own (#78, D-041): one bed or two, not all
@@ -56,10 +57,10 @@ const BED_SOURCES: Readonly<Record<Bed, readonly MotifTag[]>> = {
  * decides, and a bed whose source the dream shows pulls `shownPull` times
  * harder.
  */
-export const DREAM_BEDS = {
+export const DREAM_BEDS = deepFreeze({
   secondChance: { short: 0.35, long: 0.7 },
   shownPull: 4,
-} as const satisfies { secondChance: Record<DreamLength, number>; shownPull: number };
+} as const satisfies { secondChance: Record<DreamLength, number>; shownPull: number });
 
 /** How strongly the profile pulls a bed into the dream. */
 function bedPull(bed: Bed, profile: DreamProfile): number {

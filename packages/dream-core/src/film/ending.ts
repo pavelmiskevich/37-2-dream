@@ -8,6 +8,7 @@
  * The more physics there is in the dream's profile (gravity, falls,
  * viscosity), the likelier it ends in a fall (the owner's choice, 2026-11-23).
  */
+import { deepFreeze } from '../freeze';
 import { lerp } from '../math';
 import type { DreamProfile } from '../profile';
 import type { Rng } from '../rng';
@@ -16,7 +17,7 @@ import { isWakingFrame, type LibraryAsset } from './library';
 
 export type FilmEnding = 'quiet' | 'fall';
 
-export const FALL_ENDING = {
+export const FALL_ENDING = deepFreeze({
   /** A fall needs this many frames of it in the library, or the ending repeats one height. */
   minFrames: 3,
   /** The last shots of the film that are heights. */
@@ -31,7 +32,7 @@ export const FALL_ENDING = {
   plunge: { zoomTo: 3.2, sway: 0.7 },
   /** How deep the rest of the mix ducks under the wind of the fall. */
   duck: 0.85,
-} as const;
+} as const);
 
 /** Frames a fall ending can use: ordinary frames with the `fall` motif. */
 export function fallFrames(assets: readonly LibraryAsset[]): LibraryAsset[] {

@@ -16,6 +16,7 @@
  * Every step draws from its own stream (streams.ts), so changing how one
  * step draws does not reshuffle the others.
  */
+import { deepFreeze } from '../freeze';
 import { lerp, round } from '../math';
 import { generateProfile, type DreamProfile } from '../profile';
 import type { Rng } from '../rng';
@@ -36,7 +37,7 @@ import { filmRng, filmSharedRng } from './streams';
 type Range = readonly [number, number];
 
 /** Shot lengths by beat, ms, at the start and at the end of the beat (the rhythm accelerates). */
-const SHOT_MS: Readonly<Record<BeatRole, { from: Range; to: Range } | 'whole'>> = {
+const SHOT_MS: Readonly<Record<BeatRole, { from: Range; to: Range } | 'whole'>> = deepFreeze({
   opening: { from: [3000, 6000], to: [2500, 5000] },
   build: { from: [2500, 4500], to: [1000, 2000] },
   anticipation: 'whole',
@@ -45,7 +46,7 @@ const SHOT_MS: Readonly<Record<BeatRole, { from: Range; to: Range } | 'whole'>> 
   scare: 'whole',
   recovery: { from: [1500, 3500], to: [1500, 3500] },
   climax: { from: [1500, 2500], to: [350, 800] },
-};
+});
 
 /** A shot of the edit before it is cast: its beat, start and length, ms. */
 type TimedSlot = { beat: Beat; start: number; ms: number };
@@ -55,7 +56,7 @@ type TimedSlot = { beat: Beat; start: number; ms: number };
  * seen — a Wan clip moves mostly in its middle seconds. The climax keeps its
  * fast rhythm and holds a clip only briefly.
  */
-export const CLIP_HOLD_MS = { default: 3000, climax: 1500 } as const;
+export const CLIP_HOLD_MS = deepFreeze({ default: 3000, climax: 1500 } as const);
 
 function clipHoldMs(role: BeatRole, clipSeconds: number): number {
   return Math.min(role === 'climax' ? CLIP_HOLD_MS.climax : CLIP_HOLD_MS.default, clipSeconds * 1000);
@@ -68,7 +69,7 @@ function clipStart(asset: LibraryAsset, ms: number): number | undefined {
 }
 
 /** Shots of a short film are cut faster. */
-const LENGTH_PACE: Readonly<Record<DreamLength, number>> = { short: 0.75, long: 1 };
+const LENGTH_PACE: Readonly<Record<DreamLength, number>> = deepFreeze({ short: 0.75, long: 1 });
 
 /** Shortest ordinary shot, ms; scares and false alarms are their whole beat. */
 export const MIN_SHOT_MS = 300;
