@@ -4,8 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
-import { clipJobs, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, variantId, withVariants } from './jobs.mjs';
-import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, upsertAsset } from './library.mjs';
+import { clipJobs, defaultStillSeed, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, stillSeed, variantId, withVariants } from './jobs.mjs';
+import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, only, readWorkflow } from './workflows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,20 @@ const catalog = readJson(join(REPO, 'tools/generation/prompts.json'));
 const clips = readJson(join(HERE, 'clips.json'));
 const library = readJson(join(REPO, 'apps/web/public/library/library.json'));
 const libraryIds = new Set(library.assets.map((asset) => asset.id));
+
+// Small catalog independent of which real scenes have been regenerated.
+// Scene('seedless-yard', 1, {}, 'A yard').generation_seed() in generate.py.
+const yardSeed = 40120964;
+const seedCatalog = {
+  model: 'test',
+  license: 'Apache-2.0',
+  style: 'Film.',
+  scenes: [
+    { id: 'seedless-yard', scene: 'A yard' },
+    { id: 'styled-seedless', style: 'Custom style.', scene: 'A stairwell' },
+    { id: 'explicit-seed', seed: 7, scene: 'A room' },
+  ],
+};
 
 describe('graphs', () => {
   it('fills a still: prompt, seed, 1280×720, file name; the template stays as it was', () => {
@@ -69,6 +83,30 @@ describe('jobs', () => {
       compared++;
     }
     assert.ok(compared > 50);
+  });
+
+  it('matches the generation seed of each catalog still in the library (#169)', () => {
+    let compared = 0;
+    for (const asset of library.assets) {
+      const scene = catalog.scenes.find((s) => s.id === asset.id);
+      if (asset.kind !== 'still' || !scene) continue;
+      assert.equal(stillSeed(scene), asset.generation.seed, asset.id);
+      compared++;
+    }
+    assert.ok(compared > 50);
+  });
+
+  it('queues computed, explicit and overridden seeds (#169)', () => {
+    const have = new Set(['styled-seedless']);
+    const [job] = stillJobs(seedCatalog, [parseTarget('seedless-yard')], have);
+    assert.equal(defaultStillSeed('seedless-yard'), yardSeed);
+    assert.equal(job.seed, yardSeed);
+    assert.equal(stillJobs(seedCatalog, [parseTarget('seedless-yard@42')], have)[0].seed, 42);
+    assert.deepEqual(withVariants([job], 2).map((j) => j.seed), [yardSeed, yardSeed + 1]);
+    assert.deepEqual(stillJobs(seedCatalog, [], have).map((j) => [j.id, j.seed]), [
+      ['seedless-yard', yardSeed],
+      ['explicit-seed', 7],
+    ]);
   });
 
   it('queues every still the library lacks, with its catalog seed', () => {
@@ -275,5 +313,31 @@ describe('into the library', () => {
     const others = (data) => data.scenes.filter((s) => s.id !== 'yard-day-dandelions');
     assert.deepEqual(others(after), others(before));
     assert.equal(changed.replace('1320199', '1320104'), text);
+  });
+
+  it('inserts a replacement seed before the scene or its custom style (#169)', () => {
+    const text = JSON.stringify(seedCatalog, null, 2);
+    assert.equal(setCatalogSeed(text, 'seedless-yard', yardSeed), text);
+    for (const [id, field] of [['seedless-yard', 'scene'], ['styled-seedless', 'style']]) {
+      const changed = setCatalogSeed(text, id, 1390101);
+      assert.equal(JSON.parse(changed).scenes.find((scene) => scene.id === id).seed, 1390101);
+      assert.ok(changed.includes(`      "seed": 1390101,\n      "${field}":`));
+      assert.equal(changed.replace('      "seed": 1390101,\n', ''), text);
+    }
+  });
+
+  it('imports a second variant after either a computed or an overridden base seed (#169)', () => {
+    const text = JSON.stringify(seedCatalog, null, 2);
+    const [base, ...others] = seedCatalog.scenes;
+    const baseId = base.id;
+    const id = variantId(baseId, 2);
+    const variant = { ...base, id, seed: 1390102 };
+    for (const seed of [yardSeed, 1390101]) {
+      const first = updateStillCatalog(text, seedCatalog, { baseId, id: baseId, seed });
+      if (seed === yardSeed) assert.equal(first, text);
+      const both = updateStillCatalog(first, seedCatalog, { baseId, id, seed: variant.seed });
+      const expectedBase = seed === yardSeed ? base : { ...base, seed };
+      assert.deepEqual(JSON.parse(both).scenes, [expectedBase, variant, ...others]);
+    }
   });
 });
