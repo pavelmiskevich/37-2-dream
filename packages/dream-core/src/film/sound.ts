@@ -120,6 +120,11 @@ export function planSound(
     if (isSharp(prev.role) && !isSharp(curr.role)) afterSharpBeat.add(curr);
   }
 
+  // Scare beats actually cast from a scare frame. A beat the caster filled with
+  // ordinary frames (no scare clip long enough) gets no scare sound (#89).
+  const castScares = new Set<Beat>();
+  for (const shot of shots) if (shot.scare) castScares.add(beatAt(shot.start));
+
   // The hum is always there: the dream's room tone.
   cue(0, 'hum', 'start', { volume: lerp(0.3, 0.5, rng.next()) });
 
@@ -127,7 +132,7 @@ export function planSound(
   const hushes = new Map<Beat, number>();
   for (const beat of beats) {
     if (beat.role === 'false_alarm') hushes.set(beat, Math.round(rng.range(300, 600)));
-    if (beat.role === 'scare') hushes.set(beat, Math.round(rng.range(500, 1200)));
+    if (beat.role === 'scare' && castScares.has(beat)) hushes.set(beat, Math.round(rng.range(500, 1200)));
   }
   const silences = [...hushes].map(([beat, hush]) => ({ from: at(beat.start - hush), to: beat.start }));
   const silent = (ms: number): { from: number; to: number } | undefined =>
@@ -254,7 +259,9 @@ export function planSound(
       }
     }
     if (beat.role === 'scare') {
+      // Anticipation always started the breath. Without a scare, hush is zero.
       cue(beat.start - hush, 'breath', 'stop');
+      if (!castScares.has(beat)) continue;
       cue(beat.start - hush, 'silence', 'start', { depth: 1 });
       cue(beat.start, 'silence', 'stop');
       cue(beat.start, 'stinger', 'hit', { volume: 1 });

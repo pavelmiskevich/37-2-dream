@@ -7,6 +7,8 @@ import type { DreamLength } from './film';
 import { filmRng } from './streams';
 
 const LENGTHS: readonly DreamLength[] = ['short', 'long'];
+// 500 beat plans per length; give a parallel run on a busy laptop room.
+const SLOW = 30_000;
 
 function beatsOf(seed: ReturnType<typeof testSeeds>[number], length: DreamLength, hasScares = true): Beat[] {
   const profile = generateProfile(profileRng(seed));
@@ -15,7 +17,7 @@ function beatsOf(seed: ReturnType<typeof testSeeds>[number], length: DreamLength
   return planBeats(length, filmLengthMs(length, profile), scares, profile, rng);
 }
 
-describe.each(LENGTHS)('planBeats: %s', (length) => {
+describe.each(LENGTHS)('planBeats: %s', { timeout: SLOW }, (length) => {
   const seeds = testSeeds(500, `test/beats/${length}`);
   const plans = seeds.map((seed) => ({ seed, beats: beatsOf(seed, length) }));
 
