@@ -3,6 +3,7 @@
  * the film edit (`generateFilm`). Film planners read it to bias what appears,
  * how it sounds and how often scares occur.
  */
+import { deepFreeze } from './freeze';
 import { round } from './math';
 import type { Rng } from './rng';
 
@@ -14,7 +15,7 @@ export const DREAM_TEMPERATURE = 37.2;
  * determinism): `filmLengthMs` in `film/beats.ts` maps it linearly onto the
  * 120–180 s range of `long` films, and `profileDistance` compares it.
  */
-export const DREAM_LENGTH_MINUTES = { min: 2.5, max: 3.5 } as const;
+export const DREAM_LENGTH_MINUTES = deepFreeze({ min: 2.5, max: 3.5 } as const);
 
 export interface DreamProfile {
   /** Temperature at the start of the dream, °C. Always `DREAM_TEMPERATURE`. */
@@ -44,7 +45,7 @@ export interface DreamProfile {
 }
 
 /** Profile fields that are uniform 0..1 intensities. */
-export const PROFILE_INTENSITY_KEYS = [
+export const PROFILE_INTENSITY_KEYS = deepFreeze([
   'absurdity',
   'anxiety',
   'medicalIntensity',
@@ -52,7 +53,7 @@ export const PROFILE_INTENSITY_KEYS = [
   'domesticIntensity',
   'physicsInstability',
   'jumpscareIntensity',
-] as const satisfies readonly (keyof DreamProfile)[];
+] as const satisfies readonly (keyof DreamProfile)[]);
 
 export type ProfileIntensityKey = (typeof PROFILE_INTENSITY_KEYS)[number];
 

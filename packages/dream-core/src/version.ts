@@ -40,5 +40,9 @@
  *   and a scare's freshness, so a dream no longer cuts between variants of
  *   one subject. Films over a library with such variants change; films over
  *   one without them stay the same.
+ * - 17 — calm-beat mix updates no longer lead across a preceding scare or
+ *   false alarm (#185), and ordinary vacuum updates are skipped while a false
+ *   alarm's vacuum roar holds it at full power (#178). Every film's sound
+ *   cues may change; shots, durations and cuts stay the same.
  */
-export const ENGINE_VERSION = 16;
+export const ENGINE_VERSION = 17;

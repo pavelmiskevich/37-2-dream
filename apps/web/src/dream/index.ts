@@ -10,7 +10,7 @@ import {
   type FilmSummary,
   type LibraryManifest,
 } from '@dream/core';
-import { createAudioEngine, loadSampleBank, unlockAudio, type AudioEngine } from '../audio';
+import { closeAudioContext, createAudioEngine, loadSampleBank, unlockAudio, type AudioEngine } from '../audio';
 import { FilmPlayer, fetchLibrary } from '../film';
 import { assetUrl } from '../film/preload';
 import { cardFileName } from '../journal/blocks';
@@ -23,10 +23,12 @@ import { createAwakening, type Awakening } from './awakening';
 import { showBrokenScreen } from './broken-screen';
 import { DreamStartError, failureMessage, soundStoppedBySystem } from './failure';
 import { SLEEP_UNAVAILABLE } from './lines';
+import { createPauseController } from './pause';
 import { createPauseScreen } from './pause-screen';
 import { DEFAULT_LENGTH, dreamUrl, initialNoFlash, nextDreamUrl, parseDreamQuery, queryWithDream, queryWithoutNoFlash } from './query';
 import { readSessionNoFlash, readSettings, writeSessionNoFlash, writeSettings } from './settings';
 import { createSleepScreen, type SleepChoice } from './sleep-screen';
+import { createWakeLockController } from './wake-lock';
 import { wakingFrame, wakingSamples } from './waking';
 
 /**
@@ -90,53 +92,43 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
   let context: AudioContext | null = null;
   let audio: AudioEngine | null = null;
   let awakening: Awakening | null = null;
-  let paused = false;
 
   // A phone would dim and lock its screen during a dream nobody touches.
-  let wakeLock: WakeLockSentinel | null = null;
-  const keepAwake = () => {
-    if (!('wakeLock' in navigator)) return;
-    void navigator.wakeLock
-      .request('screen')
-      .then((lock) => {
-        if (phase === 'dreaming' || phase === 'waking') wakeLock = lock;
-        else void lock.release().catch(() => {});
-      })
-      .catch(() => {});
-  };
-  const letSleep = () => {
-    void wakeLock?.release().catch(() => {});
-    wakeLock = null;
-  };
+  const wakeLock = createWakeLockController({
+    wakeLock: 'wakeLock' in navigator ? navigator.wakeLock : null,
+    canHold: () => (phase === 'dreaming' || phase === 'waking') && !document.hidden,
+  });
+  const keepAwake = () => wakeLock.acquire();
+  const letSleep = () => wakeLock.release();
 
   /** Set once the dream broke after the click: nothing pauses or goes on any more (#81). */
   let broken = false;
 
-  const pause = () => {
-    if (broken || paused || (phase !== 'dreaming' && phase !== 'waking')) return;
-    paused = true;
-    root.dataset.paused = '';
-    player?.pause();
-    awakening?.pause();
-    void context?.suspend().catch(() => {});
-    pauseScreen.show();
-  };
-  const resume = () => {
-    if (!paused) return;
-    paused = false;
-    delete root.dataset.paused;
-    pauseScreen.hide();
-    const go = () => {
-      if (paused) return;
+  const pauseController = createPauseController({
+    canPause: () => !broken && (phase === 'dreaming' || phase === 'waking'),
+    isHidden: () => document.hidden,
+    getContext: () => context,
+    onPause: () => {
+      root.dataset.paused = '';
+      player?.pause();
+      awakening?.pause();
+      pauseScreen.show();
+    },
+    onResume: () => {
+      delete root.dataset.paused;
+      pauseScreen.hide();
       player?.resume();
       awakening?.resume();
-    };
-    // The film runs on the audio clock: it goes on once the sound does.
-    if (context) void context.resume().catch(() => {}).then(go);
-    else go();
-    // The lock is dropped whenever the page is hidden.
-    keepAwake();
-  };
+      // The lock is dropped whenever the page is hidden.
+      keepAwake();
+    },
+    onReset: () => {
+      delete root.dataset.paused;
+      pauseScreen.hide();
+    },
+  });
+  const pause = () => pauseController.pause();
+  const resume = () => pauseController.resume();
   const pauseScreen = createPauseScreen({
     onResume: resume,
     // Waking up early: back to the falling-asleep screen of the same dream.
@@ -145,7 +137,7 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
 
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.repeat) return;
-    if (paused) resume();
+    if (pauseController.paused) resume();
     else pause();
   });
   document.addEventListener('visibilitychange', () => {
@@ -181,17 +173,27 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     });
   };
 
+  const disposeDream = () => {
+    const currentAwakening = awakening;
+    awakening = null;
+    const currentPlayer = player;
+    player = null;
+    try {
+      currentAwakening?.dispose();
+    } finally {
+      currentPlayer?.dispose();
+    }
+  };
+
   /** The dream broke after the click: stop everything and say so, with the way back (#81). */
   const breakDream = (error: unknown) => {
     if (broken) return;
     broken = true;
     root.dataset.broken = '';
-    paused = false;
-    delete root.dataset.paused;
-    pauseScreen.hide();
-    player?.stop();
-    awakening?.pause();
+    pauseController.reset();
+    disposeDream();
     audio?.dispose(0.5);
+    audio = null;
     letSleep();
     // Back to the falling-asleep screen of the same dream, as the pause's "Проснуться".
     showBrokenScreen(failureMessage(error, true), () => window.location.reload());
@@ -208,53 +210,53 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
       // The renderer is the first thing to need WebGL.
       throw new DreamStartError('webgl', cause);
     }
-    await player.load(film);
-    context = await unlocked;
-    // The film runs on the sound's clock (D-024): if the system stops the sound
-    // (a call, the output device gone), the dream must pause, not stand still.
-    const sound = context;
-    sound?.addEventListener('statechange', () => {
-      if (soundStoppedBySystem(sound.state, paused)) pause();
-    });
-    // The awakening's recordings (D-032) load during the dream; nothing waits for them.
-    audio = context
-      ? createAudioEngine(context, { seed, samples: loadSampleBank(context, SOUNDS_ROOT, wakingSamples(seed)) })
-      : null;
-
-    // Created now, so the bedroom frame loads while he is still asleep.
-    const frame = wakingFrame(manifest);
-    awakening = createAwakening({
-      reason: film.awakening.reason,
-      temperature: film.awakening.temperature,
-      frameUrl: frame ? assetUrl(LIBRARY_ROOT, frame.file) : null,
-      ending: film.ending,
-      audio,
-    });
-
-    screen.dispose();
-    setPhase('dreaming');
-    keepAwake();
-    const playing = player.play({ audio });
-    // Fallen asleep in a tab that went to the background while the first
-    // frames loaded, or with the sound already stopped: the dream waits at its
-    // start behind the pause instead of running unseen (#81).
-    if (document.hidden || (sound && soundStoppedBySystem(sound.state, false))) pause();
-    await playing;
-
-    setPhase('waking');
     try {
+      await player.load(film);
+      context = await unlocked;
+      // The film runs on the sound's clock (D-024): if the system stops the sound
+      // (a call, the output device gone), the dream must pause, not stand still.
+      const sound = context;
+      sound?.addEventListener('statechange', () => {
+        if (soundStoppedBySystem(sound.state, pauseController.paused)) pause();
+      });
+      // The awakening's recordings (D-032) load during the dream; nothing waits for them.
+      audio = context
+        ? createAudioEngine(context, { seed, samples: loadSampleBank(context, SOUNDS_ROOT, wakingSamples(seed)) })
+        : null;
+
+      // Created now, so the bedroom frame loads while he is still asleep.
+      const frame = wakingFrame(manifest);
+      awakening = createAwakening({
+        reason: film.awakening.reason,
+        temperature: film.awakening.temperature,
+        frameUrl: frame ? assetUrl(LIBRARY_ROOT, frame.file) : null,
+        ending: film.ending,
+        audio,
+      });
+
+      screen.dispose();
+      setPhase('dreaming');
+      keepAwake();
+      const playing = player.play({ audio });
+      // Fallen asleep in a tab that went to the background while the first
+      // frames loaded, or with the sound already stopped: the dream waits at its
+      // start behind the pause instead of running unseen (#81).
+      if (document.hidden || (sound && soundStoppedBySystem(sound.state, false))) pause();
+      await playing;
+
+      setPhase('waking');
       await awakening.run();
 
       setPhase('journal');
       letSleep();
       audio?.dispose(JOURNAL_FADE);
+      audio = null;
       await showJournal(film, manifest, choice.noFlash);
     } finally {
-      // Even if the awakening or the journal breaks, the bedroom overlay,
-      // textures, clips and the WebGL context are let go; the broken screen
-      // takes it from here (#81). Pausing or stopping them afterwards is harmless.
-      awakening.dispose();
-      player.dispose();
+      // Even if loading, playback, the awakening or the journal breaks, the
+      // bedroom overlay, textures, clips and the WebGL context are let go; the
+      // broken screen or sleep screen takes it from here (#81, #186).
+      disposeDream();
     }
   }
 
@@ -275,15 +277,34 @@ export function startDreamFilm(canvas: HTMLCanvasElement, search: string = windo
     },
     onSleep: (choice) => {
       screen.setBusy(true);
+      let createdContext: AudioContext | null = null;
       // Unlocked right inside the click: browsers start audio only from a gesture (D-010).
-      const unlocked = unlockAudio().catch((error: unknown): null => {
+      const unlocked = unlockAudio(undefined, {
+        onContext: (ctx) => {
+          createdContext = ctx;
+        },
+      }).catch((error: unknown): null => {
+        createdContext = null;
         console.warn('Sound is unavailable; dreaming without it.', error);
         return null;
       });
       dream(choice, unlocked).catch((error: unknown) => {
         console.error(phase === 'awake' ? 'The dream did not start' : 'The dream broke', error);
-        if (phase === 'awake') screen.fail(failureMessage(error, false));
-        else breakDream(error);
+        if (phase === 'awake') {
+          audio?.dispose(0);
+          audio = null;
+          const toClose = context ?? createdContext;
+          context = null;
+          createdContext = null;
+          if (toClose) {
+            closeAudioContext(toClose);
+          } else {
+            void unlocked.then(closeAudioContext);
+          }
+          screen.fail(failureMessage(error, false));
+        } else {
+          breakDream(error);
+        }
       });
     },
   });

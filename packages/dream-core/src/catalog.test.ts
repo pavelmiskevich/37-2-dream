@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isOnCooldown, itemWeight, pickFromCatalog, weightedPick, type Catalog } from './catalog';
 import { createSeededRng } from './rng';
 
@@ -53,5 +53,42 @@ describe('catalog weights', () => {
     const lastUsed = new Map<Id, number>([['common', 0]]);
     for (let i = 0; i < 50; i++) expect(pickFromCatalog(catalog, rng, { shotIndex: 1, lastUsed })?.id).toBe('rare');
     expect(pickFromCatalog(catalog, rng, { shotIndex: 1, lastUsed, bias: (item) => (item.id === 'rare' ? 0 : 1) })).toBeUndefined();
+  });
+
+  it('pickFromCatalog calls context.bias once per item', () => {
+    const rng = createSeededRng('catalog-bias-once');
+    const counts = new Map<Id, number>();
+    const bias = (item: { readonly id: Id }): number => {
+      counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
+      return 1;
+    };
+    const picked = pickFromCatalog(catalog, rng, { shotIndex: 0, bias });
+    expect(picked).toBeDefined();
+    expect(counts.get('common')).toBe(1);
+    expect(counts.get('rare')).toBe(1);
+    expect(counts.get('never')).toBe(1);
+    expect([...counts.values()].reduce((sum, n) => sum + n, 0)).toBe(catalog.length);
+  });
+
+  it('pickFromCatalog returns undefined without touching rng when all weights are zero', () => {
+    const rng = createSeededRng('catalog-zero');
+    const nextSpy = vi.spyOn(rng, 'next');
+    const before = rng.state();
+
+    expect(pickFromCatalog(catalog, rng, { shotIndex: 0, bias: () => 0 })).toBeUndefined();
+    expect(nextSpy).toHaveBeenCalledTimes(0);
+    expect(rng.state()).toEqual(before);
+
+    const lastUsed = new Map<Id, number>([['common', 0]]);
+    expect(pickFromCatalog(catalog, rng, { shotIndex: 1, lastUsed, bias: (item) => (item.id === 'rare' ? 0 : 1) })).toBeUndefined();
+    expect(nextSpy).toHaveBeenCalledTimes(0);
+    expect(rng.state()).toEqual(before);
+  });
+
+  it('pickFromCatalog rejects negative and non-finite weights', () => {
+    const rng = createSeededRng('catalog-bad');
+    expect(() => pickFromCatalog(catalog, rng, { shotIndex: 0, bias: () => -1 })).toThrow(RangeError);
+    expect(() => pickFromCatalog(catalog, rng, { shotIndex: 0, bias: () => Number.NaN })).toThrow(RangeError);
+    expect(() => pickFromCatalog(catalog, rng, { shotIndex: 0, bias: () => Number.POSITIVE_INFINITY })).toThrow(RangeError);
   });
 });

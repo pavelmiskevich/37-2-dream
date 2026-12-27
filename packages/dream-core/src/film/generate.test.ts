@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { generateProfile } from '../profile';
-import { DREAM_MOTIFS } from '../awakening';
+import { deepFreeze } from '../freeze';
+import { DREAM_LENGTH_MINUTES, PROFILE_INTENSITY_KEYS, generateProfile } from '../profile';
+import { AWAKENING_REASONS, DREAM_MOTIFS, MOTIF_SOURCES } from '../awakening';
 import { normalizeSeed, type DreamSeed } from '../seed';
 import { profileRng } from '../streams';
 import { testSeeds } from '../test-utils';
 import { ENGINE_VERSION } from '../version';
-import { SCARE_COUNT } from './beats';
-import { MAX_LOCATION_RUN, assetCooldown, castFrames } from './cast';
+import { BEAT_MS, BEAT_ROLES, SCARE_COUNT } from './beats';
+import { COMPATIBILITY, LOCATION_LEANINGS, MAX_LOCATION_RUN, MOTIF_LEANINGS, assetCooldown, castFrames, createCaster } from './cast';
+import { FALL_ENDING } from './ending';
 import { DREAM_LENGTH_SECONDS, FILM_SOUNDS, type DreamFilm, type DreamLength, type Shot } from './film';
-import { MIN_SHOT_MS, generateFilm } from './generate';
-import { isWakingFrame, type LibraryAsset, type LibraryManifest, type LocationTag } from './library';
+import { CLIP_HOLD_MS, MIN_SHOT_MS, generateFilm } from './generate';
+import { OBJECT_LOCATIONS } from './journal';
+import {
+  LOCATION_TAGS, MOOD_TAGS, MOTIF_TAGS, PEOPLE_TAGS, TIME_TAGS,
+  isWakingFrame, validateLibraryManifest, type LibraryAsset, type LibraryManifest, type LocationTag,
+} from './library';
 import { MIN_FLASH_GAP_MS } from './look';
-import { planPlaces } from './places';
+import { DREAM_PLACES, planPlaces } from './places';
+import { DREAM_BEDS } from './sound';
 import { filmRng } from './streams';
 import { TEST_LIBRARY, TEST_LIBRARY_NO_SCARES } from './test-library';
 
@@ -33,16 +40,34 @@ const films: Record<DreamLength, DreamFilm[]> = {
   long: seeds.map((seed) => generateFilm(seed, 'long', TEST_LIBRARY)),
 };
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const inner of Object.values(value)) deepFreeze(inner);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 // A thousand films of each length are checked; give the slow CI machine room.
 const SLOW = 60_000;
+
+const MODULE_CONSTANTS = {
+  DREAM_LENGTH_MINUTES,
+  PROFILE_INTENSITY_KEYS,
+  MOTIF_SOURCES,
+  DREAM_MOTIFS,
+  AWAKENING_REASONS,
+  DREAM_LENGTH_SECONDS,
+  FILM_SOUNDS,
+  LOCATION_TAGS,
+  MOTIF_TAGS,
+  PEOPLE_TAGS,
+  MOOD_TAGS,
+  TIME_TAGS,
+  BEAT_ROLES,
+  BEAT_MS,
+  SCARE_COUNT,
+  LOCATION_LEANINGS,
+  MOTIF_LEANINGS,
+  COMPATIBILITY,
+  FALL_ENDING,
+  CLIP_HOLD_MS,
+  OBJECT_LOCATIONS,
+  DREAM_PLACES,
+  DREAM_BEDS,
+};
 
 describe('generateFilm: purity', () => {
   it('gives deeply equal films for the same seed and length, regardless of what ran in between', () => {
@@ -56,6 +81,16 @@ describe('generateFilm: purity', () => {
   it('reads the library without changing it', () => {
     const frozen = deepFreeze(JSON.parse(JSON.stringify(TEST_LIBRARY)) as LibraryManifest);
     expect(generateFilm(SNAPSHOT_SEEDS[1]!, 'long', frozen)).toEqual(generateFilm(SNAPSHOT_SEEDS[1]!, 'long', TEST_LIBRARY));
+  });
+
+  it('keeps exported module constants frozen and unchanged across consecutive calls', () => {
+    const before = JSON.stringify(MODULE_CONSTANTS);
+    generateFilm(SNAPSHOT_SEEDS[0]!, 'short', TEST_LIBRARY);
+    generateFilm(SNAPSHOT_SEEDS[1]!, 'long', TEST_LIBRARY);
+    expect(JSON.stringify(MODULE_CONSTANTS)).toBe(before);
+    for (const value of Object.values(MODULE_CONSTANTS)) {
+      expect(Object.isFrozen(value)).toBe(true);
+    }
   });
 
   it('survives a JSON round trip unchanged', () => {
@@ -430,6 +465,161 @@ describe('generateFilm: the frame of the awakening (D-030)', { timeout: SLOW }, 
         expect(film.shots.filter((shot) => shot.assetId.startsWith('bedroom'))).toEqual([]);
         expect(ms(film.shots.reduce((sum, s) => sum + s.duration, 0))).toBe(ms(film.duration));
       }
+    }
+  });
+});
+
+function clipAsset(id: string, duration?: number): LibraryAsset {
+  const base = assets.get('clip-swing-sways')!;
+  const copy: LibraryAsset = { ...base, id, file: `clips/${id}.mp4` };
+  if (duration === undefined) delete copy.duration;
+  else copy.duration = duration;
+  return copy;
+}
+
+describe('generateFilm: manifest validation (#89)', () => {
+  it('accepts a valid library', () => {
+    expect(() => validateLibraryManifest(TEST_LIBRARY)).not.toThrow();
+  });
+
+  it('rejects a clip without duration', () => {
+    const library: LibraryManifest = {
+      version: 1,
+      assets: [...TEST_LIBRARY.assets, clipAsset('clip-no-duration')],
+    };
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(RangeError);
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(/clip-no-duration/);
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'rejects a clip with invalid duration %s',
+    (duration) => {
+      const library: LibraryManifest = {
+        version: 1,
+        assets: [...TEST_LIBRARY.assets, clipAsset('clip-bad-duration', duration)],
+      };
+      expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(RangeError);
+      expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(/clip-bad-duration/);
+    },
+  );
+
+  it('rejects duplicate asset ids', () => {
+    const dup = TEST_LIBRARY.assets[0]!;
+    const library: LibraryManifest = { version: 1, assets: [...TEST_LIBRARY.assets, { ...dup }] };
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(RangeError);
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(dup.id);
+  });
+
+  it.each(['', '   '])('rejects empty or blank asset id %j', (id) => {
+    const bad: LibraryAsset = { ...TEST_LIBRARY.assets[0]!, id };
+    const library: LibraryManifest = { version: 1, assets: [...TEST_LIBRARY.assets, bad] };
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', library)).toThrow(RangeError);
+  });
+
+  it('rejects empty or non-array assets', () => {
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', { version: 1, assets: [] })).toThrow(RangeError);
+    const bad = { version: 1, assets: null } as unknown as LibraryManifest;
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', bad)).toThrow(RangeError);
+  });
+
+  it('rejects a library with only waking frames or scares', () => {
+    const waking = wakingAsset('bedroom-day-waking');
+    const scares = TEST_LIBRARY.assets.filter((a) => a.tags.mood === 'scare');
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', { version: 1, assets: [waking] })).toThrow(RangeError);
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', { version: 1, assets: scares })).toThrow(RangeError);
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', { version: 1, assets: [...scares, waking] })).toThrow(RangeError);
+  });
+
+  it.each([0, 2, '1', undefined])('rejects unsupported manifest version %s', (version) => {
+    const bad = { version, assets: TEST_LIBRARY.assets } as unknown as LibraryManifest;
+    expect(() => generateFilm(SNAPSHOT_SEEDS[0]!, 'short', bad)).toThrow(RangeError);
+  });
+
+  it('never casts a clip without duration directly in createCaster', () => {
+    const badClip = clipAsset('clip-missing-duration');
+    const seed = SNAPSHOT_SEEDS[0]!;
+    const caster = createCaster([badClip], generateProfile(profileRng(seed)), filmRng(seed, 'short', 'cast'));
+    expect(() => caster.pick({ shotIndex: 0, role: 'build', ms: 1000 })).toThrow(RangeError);
+  });
+
+  it('rejects a library with only a single short clip instead of casting it on a longer shot', () => {
+    const shortClip = clipAsset('clip-yard-swing-alone', 0.1);
+    const seed = normalizeSeed('DREAM-0000-0000-0000');
+    expect(() => generateFilm(seed, 'short', { version: 1, assets: [shortClip] })).toThrow(RangeError);
+    expect(() => generateFilm(seed, 'short', { version: 1, assets: [shortClip] })).toThrow(/no library asset fits shot/);
+  });
+
+  it('falls back to fitting frames outside the preferred places when local assets are too short', () => {
+    const shortClip = {
+      ...clipAsset('clip-short-yard', 0.5),
+      tags: { location: 'yard', motifs: [], people: 'none', mood: 'calm', time: 'day' },
+    } satisfies LibraryAsset;
+    const otherStill = {
+      ...assets.get('yard-night-swing')!,
+      id: 'stairwell-still',
+      tags: { location: 'stairwell', motifs: [], people: 'none', mood: 'uneasy', time: 'interior' },
+    } satisfies LibraryAsset;
+    const seed = SNAPSHOT_SEEDS[0]!;
+    const caster = createCaster(
+      [shortClip, otherStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+      ['yard'],
+    );
+    expect(caster.pick({ shotIndex: 0, role: 'build', ms: 2000 }).id).toBe('stairwell-still');
+  });
+
+  it('never casts a short scare clip', () => {
+    const shortScare = {
+      ...clipAsset('clip-short-scare', 0.05),
+      tags: { location: 'yard', motifs: [], people: 'face', mood: 'scare', time: 'night' },
+    } satisfies LibraryAsset;
+    const ordinaryStill = assets.get('yard-night-swing')!;
+    const scareStill = {
+      ...ordinaryStill,
+      id: 'scare-still',
+      tags: { ...ordinaryStill.tags, mood: 'scare' },
+    } satisfies LibraryAsset;
+    const seed = SNAPSHOT_SEEDS[0]!;
+
+    const withoutFittingScare = createCaster(
+      [shortScare, ordinaryStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+    );
+    expect(withoutFittingScare.pick({ shotIndex: 0, role: 'scare', ms: 200 }).id).toBe(ordinaryStill.id);
+
+    const withFittingScare = createCaster(
+      [shortScare, scareStill, ordinaryStill],
+      generateProfile(profileRng(seed)),
+      filmRng(seed, 'short', 'cast'),
+    );
+    expect(withFittingScare.pick({ shotIndex: 0, role: 'scare', ms: 200 }).id).toBe(scareStill.id);
+  });
+
+  it('never marks or hits an ordinary frame cast into a scare beat', () => {
+    // When every scare is a clip shorter than any scare beat (100–300 ms), the
+    // edit has no scare to cast: ordinary frames fill the beats, but none of
+    // them becomes a scare and the stinger never fires (beats.ts: a scare is
+    // never faked with an ordinary frame).
+    const tooShortScares = TEST_LIBRARY.assets
+      .filter((asset) => asset.tags.mood === 'scare')
+      .map((asset) => ({ ...asset, kind: 'clip' as const, file: `clips/${asset.id}.mp4`, duration: 0.05 }));
+    const ordinary = TEST_LIBRARY.assets.filter((asset) => asset.tags.mood !== 'scare');
+    const library: LibraryManifest = { version: 1, assets: [...ordinary, ...tooShortScares] };
+    // The same seed on the original library does have scares: the beats exist.
+    expect(generateFilm(SNAPSHOT_SEEDS[0]!, 'long', TEST_LIBRARY).shots.some((shot) => shot.scare)).toBe(true);
+    for (const seed of SNAPSHOT_SEEDS) {
+      const film = generateFilm(seed, 'long', library);
+      for (const shot of film.shots) expect(shot.scare).toBe(assetOf(shot).tags.mood === 'scare');
+      expect(film.sounds.some((cue) => cue.sound === 'stinger')).toBe(false);
+      // Beat timing is unchanged by casting. Each anticipation still needs
+      // to end at the missing scare, without ducking the mix for it.
+      const inserts = generateFilm(seed, 'long', TEST_LIBRARY).shots.filter((shot) => shot.scare);
+      const breath = film.sounds.filter((cue) => cue.sound === 'breath');
+      expect(breath.map((cue) => cue.action)).toEqual(inserts.flatMap(() => ['start', 'stop']));
+      expect(breath.filter((cue) => cue.action === 'stop').map((cue) => cue.at)).toEqual(inserts.map((shot) => shot.start));
+      expect(film.sounds.some((cue) => cue.sound === 'silence' && cue.params?.depth === 1)).toBe(false);
     }
   });
 });

@@ -4,7 +4,9 @@
  * reads the manifest as data; files live in the web app.
  */
 
-export const LOCATION_TAGS = [
+import { deepFreeze } from '../freeze';
+
+export const LOCATION_TAGS = deepFreeze([
   'yard',
   'stairwell',
   'stairs',
@@ -14,10 +16,10 @@ export const LOCATION_TAGS = [
   'bedroom',
   'kitchen',
   'elevator',
-] as const;
+] as const);
 export type LocationTag = (typeof LOCATION_TAGS)[number];
 
-export const MOTIF_TAGS = [
+export const MOTIF_TAGS = deepFreeze([
   'swing',
   'vacuum_woman',
   'ventilator',
@@ -29,17 +31,17 @@ export const MOTIF_TAGS = [
   'snake',
   'giant_shapes',
   'fall',
-] as const;
+] as const);
 export type MotifTag = (typeof MOTIF_TAGS)[number];
 
-export const PEOPLE_TAGS = ['none', 'distant', 'face'] as const;
+export const PEOPLE_TAGS = deepFreeze(['none', 'distant', 'face'] as const);
 export type PeopleTag = (typeof PEOPLE_TAGS)[number];
 
 /** How the frame feels; `scare` frames are only used as scares. */
-export const MOOD_TAGS = ['calm', 'uneasy', 'dread', 'scare'] as const;
+export const MOOD_TAGS = deepFreeze(['calm', 'uneasy', 'dread', 'scare'] as const);
 export type MoodTag = (typeof MOOD_TAGS)[number];
 
-export const TIME_TAGS = ['night', 'dusk', 'day', 'interior'] as const;
+export const TIME_TAGS = deepFreeze(['night', 'dusk', 'day', 'interior'] as const);
 export type TimeTag = (typeof TIME_TAGS)[number];
 
 export interface AssetTags {
@@ -109,4 +111,50 @@ export function subjectsOf(assets: readonly LibraryAsset[]): Map<string, string>
     subjects.set(asset.id, base !== undefined && kinds.get(base) === asset.kind ? base : asset.id);
   }
   return subjects;
+}
+
+/**
+ * Validates a library manifest before generating a film (#89).
+ * Throws `RangeError` if the version is unsupported, `assets` is not a
+ * non-empty array, any asset has an empty or duplicate `id`, any clip lacks a
+ * positive finite `duration`, or the library has no ordinary dream frames.
+ */
+export function validateLibraryManifest(library: LibraryManifest): void {
+  const version: unknown = library?.version;
+  if (version !== 1) {
+    throw new RangeError(`validateLibraryManifest: unsupported manifest version ${String(version)} (expected 1).`);
+  }
+  if (!Array.isArray(library.assets) || library.assets.length === 0) {
+    throw new RangeError('validateLibraryManifest: manifest assets must be a non-empty array.');
+  }
+
+  const seenIds = new Set<string>();
+  let hasDreamFrame = false;
+
+  for (let i = 0; i < library.assets.length; i++) {
+    const asset = library.assets[i];
+    if (!asset || typeof asset.id !== 'string' || asset.id.trim().length === 0) {
+      throw new RangeError(`validateLibraryManifest: asset at index ${i} must have a non-empty id.`);
+    }
+    if (seenIds.has(asset.id)) {
+      throw new RangeError(`validateLibraryManifest: duplicate asset id "${asset.id}".`);
+    }
+    seenIds.add(asset.id);
+
+    if (asset.kind === 'clip') {
+      if (typeof asset.duration !== 'number' || !Number.isFinite(asset.duration) || asset.duration <= 0) {
+        throw new RangeError(
+          `validateLibraryManifest: clip "${asset.id}" must have a positive finite duration, got ${String(asset.duration)}.`,
+        );
+      }
+    }
+
+    if (!isWakingFrame(asset) && asset.tags.mood !== 'scare') {
+      hasDreamFrame = true;
+    }
+  }
+
+  if (!hasDreamFrame) {
+    throw new RangeError('validateLibraryManifest: library has no ordinary dream frames (only scares or waking frames).');
+  }
 }
