@@ -1,6 +1,15 @@
 import type { LibraryAsset, LibraryManifest } from '@dream/core';
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AssetCache, DEPTH_TIMEOUT_MS, IMAGE_TIMEOUT_MS, IMAGE_WAIT_MS, type LoadedAsset } from './assets';
+import {
+  AssetCache,
+  DEPTH_TIMEOUT_MS,
+  IMAGE_TIMEOUT_MS,
+  IMAGE_WAIT_MS,
+  loadVideo,
+  type LoadedAsset,
+  type VideoLoader,
+} from './assets';
 import { LOAD_RETRY_MS } from './loads';
 
 /** A still; with a depth map when `depth` is set. */
@@ -334,5 +343,398 @@ describe('AssetCache with a capped image wait (#176)', () => {
 
     cache.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+function clip(id: string): LibraryAsset {
+  return {
+    id,
+    kind: 'clip',
+    file: `clips/${id}.mp4`,
+    duration: 5,
+    width: 1280,
+    height: 720,
+    tags: { location: 'yard', motifs: ['swing'], people: 'none', mood: 'calm', time: 'night' },
+    generation: { model: 'test', license: 'Apache-2.0', prompt: 'test', seed: 1, source: 'test' },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function fakeVideo() {
+  return {
+    videoWidth: 1280,
+    videoHeight: 720,
+    pause: vi.fn(),
+    removeAttribute: vi.fn(),
+    load: vi.fn(),
+  } as unknown as HTMLVideoElement & {
+    pause: ReturnType<typeof vi.fn>;
+    removeAttribute: ReturnType<typeof vi.fn>;
+    load: ReturnType<typeof vi.fn>;
+  };
+}
+
+function fakeVideoElement() {
+  const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
+  const element = {
+    muted: false,
+    playsInline: false,
+    crossOrigin: null as string | null,
+    preload: '',
+    src: '',
+    readyState: 0,
+    videoWidth: 1280,
+    videoHeight: 720,
+    setAttribute: vi.fn(),
+    removeAttribute: vi.fn((name: string) => {
+      if (name === 'src') element.src = '';
+    }),
+    pause: vi.fn(),
+    load: vi.fn(),
+    addEventListener: vi.fn((type: string, listener: EventListenerOrEventListenerObject) => {
+      const set = listeners.get(type) ?? new Set<EventListenerOrEventListenerObject>();
+      set.add(listener);
+      listeners.set(type, set);
+    }),
+    removeEventListener: vi.fn((type: string, listener: EventListenerOrEventListenerObject) => {
+      listeners.get(type)?.delete(listener);
+    }),
+    listenerCount: (type: string) => listeners.get(type)?.size ?? 0,
+  };
+  return element;
+}
+
+function trackTextures() {
+  const idBefore = new THREE.Texture().id;
+  const disposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
+  return {
+    result() {
+      const disposed = disposeSpy.mock.calls.length;
+      disposeSpy.mockRestore();
+      const idAfter = new THREE.Texture().id;
+      return { created: idAfter - idBefore - 1, disposed };
+    },
+    restore() {
+      disposeSpy.mockRestore();
+    },
+  };
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+}
+
+describe('AssetCache stale loads and clip cancellation (#166)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the second still attempt when the second finishes before the first (loader ignores AbortSignal)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const textures = trackTextures();
+    try {
+      const image1 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const depth1 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const image2 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const depth2 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+
+      const still1 = deferred<HTMLImageElement>();
+      const depthD1 = deferred<HTMLImageElement>();
+      const still2 = deferred<HTMLImageElement>();
+      const depthD2 = deferred<HTMLImageElement>();
+
+      let stillCalls = 0;
+      let depthCalls = 0;
+      const loadImage = (url: string) => {
+        if (url.includes('depth/')) {
+          depthCalls++;
+          return depthCalls === 1 ? depthD1.promise : depthD2.promise;
+        }
+        stillCalls++;
+        return stillCalls === 1 ? still1.promise : still2.promise;
+      };
+
+      const prepare = vi.fn();
+      const cache = new AssetCache(library(still('yard', { depth: true })), '/library/', prepare, loadImage);
+
+      cache.keep(['yard']);
+      cache.keep([]);
+      cache.keep(['yard']);
+      expect(stillCalls).toBe(2);
+      expect(depthCalls).toBe(2);
+
+      still2.resolve(image2);
+      depthD2.resolve(depth2);
+      await flushMicrotasks();
+
+      const loaded2 = cache.get('yard');
+      expect(loaded2).toBeDefined();
+      expect(loaded2!.texture.image).toBe(image2);
+      expect(loaded2!.depth?.image).toBe(depth2);
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(prepare.mock.calls.map(([tex]) => tex)).toEqual([loaded2!.texture, loaded2!.depth]);
+
+      still1.resolve(image1);
+      depthD1.resolve(depth1);
+      await flushMicrotasks();
+
+      expect(cache.get('yard')).toBe(loaded2);
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(warn).not.toHaveBeenCalled();
+
+      cache.dispose();
+      const stats = textures.result();
+      expect(stats.created).toBeGreaterThanOrEqual(2);
+      expect(stats.disposed).toBe(stats.created);
+    } finally {
+      textures.restore();
+      warn.mockRestore();
+    }
+  });
+
+  it('discards the first still attempt when the first finishes before the second (loader ignores AbortSignal)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const textures = trackTextures();
+    try {
+      const image1 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const depth1 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const image2 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+      const depth2 = { naturalWidth: 4, naturalHeight: 3 } as unknown as HTMLImageElement;
+
+      const still1 = deferred<HTMLImageElement>();
+      const depthD1 = deferred<HTMLImageElement>();
+      const still2 = deferred<HTMLImageElement>();
+      const depthD2 = deferred<HTMLImageElement>();
+
+      let stillCalls = 0;
+      let depthCalls = 0;
+      const loadImage = (url: string) => {
+        if (url.includes('depth/')) {
+          depthCalls++;
+          return depthCalls === 1 ? depthD1.promise : depthD2.promise;
+        }
+        stillCalls++;
+        return stillCalls === 1 ? still1.promise : still2.promise;
+      };
+
+      const prepare = vi.fn();
+      const cache = new AssetCache(library(still('yard', { depth: true })), '/library/', prepare, loadImage);
+
+      cache.keep(['yard']);
+      cache.keep([]);
+      cache.keep(['yard']);
+
+      still1.resolve(image1);
+      depthD1.resolve(depth1);
+      await flushMicrotasks();
+
+      expect(cache.get('yard')).toBeUndefined();
+      expect(prepare).not.toHaveBeenCalled();
+
+      still2.resolve(image2);
+      depthD2.resolve(depth2);
+      await flushMicrotasks();
+
+      const loaded2 = cache.get('yard');
+      expect(loaded2).toBeDefined();
+      expect(loaded2!.texture.image).toBe(image2);
+      expect(loaded2!.depth?.image).toBe(depth2);
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(prepare.mock.calls.map(([tex]) => tex)).toEqual([loaded2!.texture, loaded2!.depth]);
+      expect(warn).not.toHaveBeenCalled();
+
+      cache.dispose();
+      const stats = textures.result();
+      expect(stats.created).toBeGreaterThanOrEqual(2);
+      expect(stats.disposed).toBe(stats.created);
+    } finally {
+      textures.restore();
+      warn.mockRestore();
+    }
+  });
+
+  it('unloads a stale clip when the second attempt finishes before the first (videoLoader ignores AbortSignal)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const textures = trackTextures();
+    try {
+      const video1 = fakeVideo();
+      const video2 = fakeVideo();
+      const clip1 = deferred<HTMLVideoElement>();
+      const clip2 = deferred<HTMLVideoElement>();
+
+      let calls = 0;
+      const videoLoader: VideoLoader = () => {
+        calls++;
+        return calls === 1 ? clip1.promise : clip2.promise;
+      };
+
+      const prepare = vi.fn();
+      const cache = new AssetCache(library(clip('swing')), '/library/', prepare, undefined, videoLoader);
+
+      cache.keep(['swing']);
+      cache.keep([]);
+      cache.keep(['swing']);
+      expect(calls).toBe(2);
+
+      clip2.resolve(video2);
+      await flushMicrotasks();
+
+      const loaded2 = cache.get('swing');
+      expect(loaded2).toBeDefined();
+      expect(loaded2!.video).toBe(video2);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(prepare).toHaveBeenCalledWith(loaded2!.texture);
+
+      clip1.resolve(video1);
+      await flushMicrotasks();
+
+      expect(cache.get('swing')).toBe(loaded2);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(video1.pause).toHaveBeenCalledTimes(1);
+      expect(video1.removeAttribute).toHaveBeenCalledWith('src');
+      expect(video1.load).toHaveBeenCalledTimes(1);
+      expect(video2.pause).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+
+      cache.dispose();
+      expect(video2.pause).toHaveBeenCalledTimes(1);
+      expect(video2.removeAttribute).toHaveBeenCalledWith('src');
+      expect(video2.load).toHaveBeenCalledTimes(1);
+      const stats = textures.result();
+      expect(stats.created).toBeGreaterThanOrEqual(1);
+      expect(stats.disposed).toBe(stats.created);
+    } finally {
+      textures.restore();
+      warn.mockRestore();
+    }
+  });
+
+  it('unloads a stale clip when the first attempt finishes before the second (videoLoader ignores AbortSignal)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const textures = trackTextures();
+    try {
+      const video1 = fakeVideo();
+      const video2 = fakeVideo();
+      const clip1 = deferred<HTMLVideoElement>();
+      const clip2 = deferred<HTMLVideoElement>();
+
+      let calls = 0;
+      const videoLoader: VideoLoader = () => {
+        calls++;
+        return calls === 1 ? clip1.promise : clip2.promise;
+      };
+
+      const prepare = vi.fn();
+      const cache = new AssetCache(library(clip('swing')), '/library/', prepare, undefined, videoLoader);
+
+      cache.keep(['swing']);
+      cache.keep([]);
+      cache.keep(['swing']);
+
+      clip1.resolve(video1);
+      await flushMicrotasks();
+
+      expect(cache.get('swing')).toBeUndefined();
+      expect(prepare).not.toHaveBeenCalled();
+      expect(video1.pause).toHaveBeenCalledTimes(1);
+      expect(video1.removeAttribute).toHaveBeenCalledWith('src');
+      expect(video1.load).toHaveBeenCalledTimes(1);
+
+      clip2.resolve(video2);
+      await flushMicrotasks();
+
+      const loaded2 = cache.get('swing');
+      expect(loaded2).toBeDefined();
+      expect(loaded2!.video).toBe(video2);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(prepare).toHaveBeenCalledWith(loaded2!.texture);
+      expect(video2.pause).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+
+      cache.dispose();
+      expect(video2.pause).toHaveBeenCalledTimes(1);
+      expect(video2.removeAttribute).toHaveBeenCalledWith('src');
+      expect(video2.load).toHaveBeenCalledTimes(1);
+      const stats = textures.result();
+      expect(stats.created).toBeGreaterThanOrEqual(1);
+      expect(stats.disposed).toBe(stats.created);
+    } finally {
+      textures.restore();
+      warn.mockRestore();
+    }
+  });
+
+  it('rejects loadVideo without creating a video element when signal is already aborted', async () => {
+    const createElement = vi.fn();
+    vi.stubGlobal('document', { createElement });
+
+    const reason = new Error('Already cancelled');
+    const controller = new AbortController();
+    controller.abort(reason);
+
+    await expect(loadVideo('/library/clips/swing.mp4', controller.signal)).rejects.toBe(reason);
+    expect(createElement).not.toHaveBeenCalled();
+  });
+
+  it('unloads the video, removes listeners, and clears the timer when loadVideo is aborted before loadeddata', async () => {
+    fakeClock();
+    const video = fakeVideoElement();
+    vi.stubGlobal('document', { createElement: vi.fn(() => video) });
+    vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 });
+
+    const reason = new Error('Window moved on');
+    const controller = new AbortController();
+    const promise = loadVideo('/library/clips/swing.mp4', controller.signal);
+
+    expect(video.listenerCount('loadeddata')).toBe(1);
+    expect(video.listenerCount('error')).toBe(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    controller.abort(reason);
+
+    await expect(promise).rejects.toBe(reason);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+    expect(video.removeAttribute).toHaveBeenCalledWith('src');
+    expect(video.load).toHaveBeenCalledTimes(2); // initial load + unloadVideo reset
+    expect(video.listenerCount('loadeddata')).toBe(0);
+    expect(video.listenerCount('error')).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels an in-flight clip quietly when AssetCache.keep drops it', async () => {
+    fakeClock();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const video = fakeVideoElement();
+    vi.stubGlobal('document', { createElement: vi.fn(() => video) });
+    vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 });
+    try {
+      const cache = new AssetCache(library(clip('swing')), '/library/');
+      cache.keep(['swing']);
+      const pending = request(cache, 'swing');
+
+      await vi.advanceTimersByTimeAsync(0);
+      cache.keep([]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(pending.current).toBeNull();
+      expect(video.pause).toHaveBeenCalledTimes(1);
+      expect(video.removeAttribute).toHaveBeenCalledWith('src');
+      expect(video.listenerCount('loadeddata')).toBe(0);
+      expect(video.listenerCount('error')).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
