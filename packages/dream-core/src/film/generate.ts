@@ -27,7 +27,7 @@ import { filmLengthMs, planBeats, scareCount, tensionAt, type Beat, type BeatRol
 import { createCaster } from './cast';
 import { FALL_ENDING, fallCamera, planEnding } from './ending';
 import type { DreamFilm, DreamLength, GenerateFilm, Shot, SoundCue } from './film';
-import type { LibraryAsset, LibraryManifest } from './library';
+import { validateLibraryManifest, type LibraryAsset, type LibraryManifest } from './library';
 import { cameraFor, cutFor, lookFor, parallaxFor } from './look';
 import { planPlaces } from './places';
 import { planSound, type TimedShot } from './sound';
@@ -102,6 +102,7 @@ function shotLengths(beat: Beat, length: DreamLength, profile: DreamProfile, rng
 }
 
 export const generateFilm: GenerateFilm = (seed: DreamSeed, length: DreamLength, library: LibraryManifest): DreamFilm => {
+  validateLibraryManifest(library);
   const profile = generateProfile(profileRng(seed));
   const totalMs = filmLengthMs(length, profile);
 
@@ -137,7 +138,11 @@ export const generateFilm: GenerateFilm = (seed: DreamSeed, length: DreamLength,
     if (asset.kind === 'clip' && asset.duration !== undefined && shotIndex < firstHeight) {
       firstHeight -= holdClip(timed, shotIndex, clipHoldMs(shot.beat.role, asset.duration), asset.duration * 1000, firstHeight);
     }
-    planned.push({ start: shot.start, duration: shot.ms, asset, scare: shot.beat.role === 'scare', beat: shot.beat });
+    // A scare beat with no scare asset to fit it (all scare clips too short) is
+    // filled by an ordinary frame — and stays ordinary: a scare is never faked
+    // with an ordinary frame, in the montage and in the sound alike.
+    const scare = shot.beat.role === 'scare' && asset.tags.mood === 'scare';
+    planned.push({ start: shot.start, duration: shot.ms, asset, scare, beat: shot.beat });
   }
 
   // Camera, look and cuts: each shot from its own stream.
