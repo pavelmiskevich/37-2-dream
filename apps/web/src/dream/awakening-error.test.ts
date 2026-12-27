@@ -51,11 +51,6 @@ vi.mock('./sleep-screen', () => ({
   createSleepScreen: mocks.createSleepScreen,
 }));
 
-vi.mock('./settings', () => ({
-  readSettings: () => ({ noFlash: false }),
-  writeSettings: vi.fn(),
-}));
-
 vi.mock('../journal/card', () => ({
   mountJournalCard: mocks.mountJournalCard,
 }));
