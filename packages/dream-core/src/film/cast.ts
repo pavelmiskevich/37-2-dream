@@ -262,7 +262,7 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
   const recentLocations: LocationTag[] = [];
 
   const fits = (asset: LibraryAsset, ms: number): boolean =>
-    asset.kind !== 'clip' || asset.duration === undefined || asset.duration * 1000 >= ms;
+    asset.kind !== 'clip' || (asset.duration !== undefined && Number.isFinite(asset.duration) && asset.duration * 1000 >= ms);
 
   const weight = (asset: LibraryAsset, role: BeatRole): number => {
     let w = fixed(asset, role) * compatible(asset);
@@ -311,14 +311,17 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
 
   return {
     pick({ shotIndex, role, ms, motif }) {
-      if (role === 'scare' && scares.length > 0) {
-        // A scare is an insert: it does not move the edit to another location.
-        // Each scare of a dream is a new one while the library has any left (#75).
-        const fresh = scares.filter((asset) => !uses.has(subject(asset)));
-        const pool = fresh.length > 0 ? fresh : scares;
-        const asset = choose(pool, shotIndex, role) ?? relaxed(pool, role);
-        remember(asset, shotIndex);
-        return asset;
+      if (role === 'scare') {
+        const fittingScares = scares.filter((asset) => fits(asset, ms));
+        if (fittingScares.length > 0) {
+          // A scare is an insert: it does not move the edit to another location.
+          // Each scare of a dream is a new one while the library has any left (#75).
+          const fresh = fittingScares.filter((asset) => !uses.has(subject(asset)));
+          const pool = fresh.length > 0 ? fresh : fittingScares;
+          const asset = choose(pool, shotIndex, role) ?? relaxed(pool, role);
+          remember(asset, shotIndex);
+          return asset;
+        }
       }
 
       const themed = motif === undefined ? [] : frames.filter((asset) => fits(asset, ms) && asset.tags.motifs.includes(motif));
@@ -330,7 +333,12 @@ export function createCaster(assets: readonly LibraryAsset[], profile: DreamProf
       }
 
       let pool = local.filter((asset) => fits(asset, ms));
-      if (pool.length === 0) pool = local;
+      if (pool.length === 0) pool = frames.filter((asset) => fits(asset, ms));
+      if (pool.length === 0) {
+        throw new RangeError(
+          `generateFilm: no library asset fits shot ${shotIndex} (${ms} ms); add stills or longer clips.`,
+        );
+      }
 
       const here = prev ? pool.filter((asset) => asset.tags.location === prev?.tags.location) : [];
       const elsewhere = prev ? pool.filter((asset) => asset.tags.location !== prev?.tags.location) : pool;

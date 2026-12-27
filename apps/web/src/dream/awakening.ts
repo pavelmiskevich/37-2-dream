@@ -25,7 +25,7 @@ export interface AwakeningOptions {
 
 export interface Awakening {
   readonly element: HTMLElement;
-  /** Plays the awakening; resolves when it is over. The element stays until `dispose`. */
+  /** Plays the awakening; resolves when it is over, or rejects and removes its element on error. The element stays until `dispose` after a normal run. */
   run(): Promise<void>;
   pause(): void;
   resume(): void;
@@ -77,6 +77,24 @@ export function createAwakening(options: AwakeningOptions, root: HTMLElement = d
   let raf = 0;
   let paused = false;
   let finish: (() => void) | null = null;
+  let fail: ((error: unknown) => void) | null = null;
+
+  const stopLoop = () => {
+    if (raf !== 0) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    lastMs = null;
+  };
+
+  const abort = (error: unknown) => {
+    const reject = fail;
+    finish = null;
+    fail = null;
+    stopLoop();
+    element.remove();
+    reject?.(error);
+  };
 
   const draw = () => {
     const view = wakingView(time, ending);
@@ -87,48 +105,72 @@ export function createAwakening(options: AwakeningOptions, root: HTMLElement = d
     return view;
   };
 
+  // An error thrown in a frame callback would otherwise stop the loop while
+  // leaving `run()` pending forever (#167): release the overlay and reject `run()`.
   const frame = (nowMs: number) => {
-    // A long gap is a stalled tab, not time awake.
-    const dt = lastMs === null ? 0 : Math.min(0.25, Math.max(0, (nowMs - lastMs) / 1000));
-    lastMs = nowMs;
-    time += dt;
-    if (options.audio) for (const cue of dueWakingCues(cues, cueTime, time)) options.audio.handle(cue.event);
-    cueTime = time;
-    if (draw().over) {
-      finish?.();
-      finish = null;
-      return;
+    try {
+      // A long gap is a stalled tab, not time awake.
+      const dt = lastMs === null ? 0 : Math.min(0.25, Math.max(0, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+      time += dt;
+      if (options.audio) for (const cue of dueWakingCues(cues, cueTime, time)) options.audio.handle(cue.event);
+      cueTime = time;
+      if (draw().over) {
+        const resolve = finish;
+        finish = null;
+        fail = null;
+        raf = 0;
+        lastMs = null;
+        resolve?.();
+        return;
+      }
+      if (!paused && finish) raf = requestAnimationFrame(frame);
+    } catch (error) {
+      abort(error);
     }
-    raf = requestAnimationFrame(frame);
   };
 
   return {
     element,
     run() {
-      const audio = options.audio;
-      if (audio) cues = wakingCues({ roomTone: wakingRoomTone(String(audio.seed)), has: (sample) => audio.hasSample(sample) }, ending);
-      element.hidden = false;
-      draw();
-      return new Promise<void>((resolve) => {
+      return new Promise<void>((resolve, reject) => {
         finish = resolve;
-        if (!paused) raf = requestAnimationFrame(frame);
+        fail = reject;
+        try {
+          const audio = options.audio;
+          if (audio) {
+            cues = wakingCues({ roomTone: wakingRoomTone(String(audio.seed)), has: (sample) => audio.hasSample(sample) }, ending);
+          }
+          element.hidden = false;
+          draw();
+          if (!paused) raf = requestAnimationFrame(frame);
+        } catch (error) {
+          abort(error);
+        }
       });
     },
     pause() {
       paused = true;
-      cancelAnimationFrame(raf);
-      lastMs = null;
+      stopLoop();
     },
     resume() {
       if (!paused) return;
       paused = false;
-      if (finish) raf = requestAnimationFrame(frame);
+      if (finish) {
+        try {
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          abort(error);
+        }
+      }
     },
     dispose() {
-      cancelAnimationFrame(raf);
-      finish?.();
+      stopLoop();
+      const resolve = finish;
       finish = null;
+      fail = null;
       element.remove();
+      resolve?.();
     },
   };
 }

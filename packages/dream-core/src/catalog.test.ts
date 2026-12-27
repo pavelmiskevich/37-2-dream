@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isOnCooldown, itemWeight, pickFromCatalog, weightedPick, weightedSample, type Catalog } from './catalog';
 import { createSeededRng } from './rng';
 
@@ -39,6 +39,42 @@ describe('weightedSample', () => {
     }
     expect(weightedSample(['a', 'b', 'c'], 2, () => 1, rng)).toHaveLength(2);
   });
+
+  it('evaluates weightOf once per remaining item per iteration and stops before calling rng when only zero weights remain', () => {
+    const rng = createSeededRng('sample-once');
+    const nextSpy = vi.spyOn(rng, 'next');
+    let calls = 0;
+    const picked = weightedSample(
+      ['a', 'b', 'c', 'z'],
+      5,
+      (k) => {
+        calls += 1;
+        return k === 'z' ? 0 : 1;
+      },
+      rng,
+    );
+    expect([...picked].sort()).toEqual(['a', 'b', 'c']);
+    // Pool sizes per iteration: 4, 3, 2, then 1 ('z' only -> stops before rng).
+    expect(calls).toBe(10);
+    expect(nextSpy).toHaveBeenCalledTimes(3);
+
+    nextSpy.mockClear();
+    const stateBefore = rng.state();
+    let zeroCalls = 0;
+    const empty = weightedSample(
+      ['x', 'y'],
+      2,
+      () => {
+        zeroCalls += 1;
+        return 0;
+      },
+      rng,
+    );
+    expect(empty).toEqual([]);
+    expect(zeroCalls).toBe(2);
+    expect(nextSpy).toHaveBeenCalledTimes(0);
+    expect(rng.state()).toEqual(stateBefore);
+  });
 });
 
 describe('catalog weights', () => {
@@ -64,5 +100,42 @@ describe('catalog weights', () => {
     const lastUsed = new Map<Id, number>([['common', 0]]);
     for (let i = 0; i < 50; i++) expect(pickFromCatalog(catalog, rng, { sceneIndex: 1, lastUsed })?.id).toBe('rare');
     expect(pickFromCatalog(catalog, rng, { sceneIndex: 1, lastUsed, bias: (item) => (item.id === 'rare' ? 0 : 1) })).toBeUndefined();
+  });
+
+  it('pickFromCatalog calls context.bias once per item', () => {
+    const rng = createSeededRng('catalog-bias-once');
+    const counts = new Map<Id, number>();
+    const bias = (item: { readonly id: Id }): number => {
+      counts.set(item.id, (counts.get(item.id) ?? 0) + 1);
+      return 1;
+    };
+    const picked = pickFromCatalog(catalog, rng, { sceneIndex: 0, bias });
+    expect(picked).toBeDefined();
+    expect(counts.get('common')).toBe(1);
+    expect(counts.get('rare')).toBe(1);
+    expect(counts.get('never')).toBe(1);
+    expect([...counts.values()].reduce((sum, n) => sum + n, 0)).toBe(catalog.length);
+  });
+
+  it('pickFromCatalog returns undefined without touching rng when all weights are zero', () => {
+    const rng = createSeededRng('catalog-zero');
+    const nextSpy = vi.spyOn(rng, 'next');
+    const before = rng.state();
+
+    expect(pickFromCatalog(catalog, rng, { sceneIndex: 0, bias: () => 0 })).toBeUndefined();
+    expect(nextSpy).toHaveBeenCalledTimes(0);
+    expect(rng.state()).toEqual(before);
+
+    const lastUsed = new Map<Id, number>([['common', 0]]);
+    expect(pickFromCatalog(catalog, rng, { sceneIndex: 1, lastUsed, bias: (item) => (item.id === 'rare' ? 0 : 1) })).toBeUndefined();
+    expect(nextSpy).toHaveBeenCalledTimes(0);
+    expect(rng.state()).toEqual(before);
+  });
+
+  it('pickFromCatalog rejects negative and non-finite weights', () => {
+    const rng = createSeededRng('catalog-bad');
+    expect(() => pickFromCatalog(catalog, rng, { sceneIndex: 0, bias: () => -1 })).toThrow(RangeError);
+    expect(() => pickFromCatalog(catalog, rng, { sceneIndex: 0, bias: () => Number.NaN })).toThrow(RangeError);
+    expect(() => pickFromCatalog(catalog, rng, { sceneIndex: 0, bias: () => Number.POSITIVE_INFINITY })).toThrow(RangeError);
   });
 });

@@ -7,6 +7,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { defaultStillSeed, stillSeed } from './jobs.mjs';
 
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const FFPROBE = process.env.FFPROBE ?? 'ffprobe';
@@ -125,19 +126,61 @@ export function upsertAsset(manifest, asset) {
   return { ...manifest, assets };
 }
 
+const SEED_FIELD = /"seed":\s*\d+/;
+
+function checkSeed(seed) {
+  if (!Number.isSafeInteger(seed) || seed < 0) throw new Error(`Bad seed: ${seed}`);
+}
+
+/** Locate the JSON object block `[start, end)` of scene `id` in the catalog text. */
+function findSceneBlock(text, id) {
+  const at = text.indexOf(`"id": "${id}"`);
+  if (at < 0) throw new Error(`No scene "${id}" in the catalog`);
+  const start = text.lastIndexOf('{', at);
+  if (start < 0) throw new Error(`Malformed catalog around scene "${id}"`);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return { start, end: i + 1 };
+  }
+  throw new Error(`Malformed catalog around scene "${id}"`);
+}
+
+/** Return scene object text with `"seed": <seed>`, inserting it without re-serializing. */
+function withSeedField(block, seed) {
+  checkSeed(seed);
+  if (SEED_FIELD.test(block)) return block.replace(SEED_FIELD, `"seed": ${seed}`);
+  const eol = block.includes('\r\n') ? '\r\n' : '\n';
+  if (/^([ \t]*)"(?:style|scene)":/m.test(block)) {
+    return block.replace(/^([ \t]*)(?="(?:style|scene)":)/m, `$1"seed": ${seed},${eol}$1`);
+  }
+  if (/^([ \t]*)"id":\s*"[^"]*",(\r?\n)/m.test(block)) {
+    return block.replace(/^([ \t]*)("id":\s*"[^"]*",)(\r?\n)/m, `$1$2$3$1"seed": ${seed},$3`);
+  }
+  return block.replace(/("id":\s*"[^"]*")/, `$1, "seed": ${seed}`);
+}
+
 /**
  * The catalog text with the scene's `"seed"` set to `seed`, everything else
- * untouched (the catalog is hand-formatted, not re-serialized).
+ * untouched (the catalog is hand-formatted, not re-serialized). When a scene
+ * omits `"seed"` and `seed` is its computed default, the text is unchanged.
  */
 export function setCatalogSeed(text, id, seed) {
-  const start = text.indexOf(`"id": "${id}"`);
-  if (start < 0) throw new Error(`No scene "${id}" in the catalog`);
-  const next = text.indexOf('"id": "', start + 1);
-  const end = next < 0 ? text.length : next;
+  checkSeed(seed);
+  const { start, end } = findSceneBlock(text, id);
   const block = text.slice(start, end);
-  const field = /"seed": \d+/;
-  if (!field.test(block)) throw new Error(`Scene "${id}" has no "seed" field to update`);
-  return text.slice(0, start) + block.replace(field, `"seed": ${seed}`) + text.slice(end);
+  if (!SEED_FIELD.test(block) && seed === defaultStillSeed(id)) return text;
+  return text.slice(0, start) + withSeedField(block, seed) + text.slice(end);
 }
 
 /**
@@ -146,20 +189,20 @@ export function setCatalogSeed(text, id, seed) {
  * catalog scene, so a second accepted seed of one scene needs a scene of its own.
  */
 export function addCatalogVariant(text, id, variantId, seed) {
-  const at = text.indexOf(`"id": "${id}"`);
-  if (at < 0) throw new Error(`No scene "${id}" in the catalog`);
+  checkSeed(seed);
   if (text.includes(`"id": "${variantId}"`)) throw new Error(`Scene "${variantId}" is already in the catalog`);
-  const start = text.lastIndexOf('{', at);
-  let depth = 0;
-  let end = start;
-  for (; end < text.length; end++) {
-    if (text[end] === '{') depth++;
-    else if (text[end] === '}' && --depth === 0) break;
-  }
-  const block = text.slice(start, end + 1);
+  const { start, end } = findSceneBlock(text, id);
   const indent = text.slice(text.lastIndexOf('\n', start) + 1, start);
-  const variant = block.replace(`"id": "${id}"`, `"id": "${variantId}"`);
-  if (!/"seed": \d+/.test(variant)) throw new Error(`Scene "${id}" has no "seed" field to copy`);
-  const copy = variant.replace(/"seed": \d+/, `"seed": ${seed}`);
-  return `${text.slice(0, end + 1)},\n${indent}${copy}${text.slice(end + 1)}`;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const variant = text.slice(start, end).replace(`"id": "${id}"`, `"id": "${variantId}"`);
+  const copy = withSeedField(variant, seed);
+  return `${text.slice(0, end)},${eol}${indent}${copy}${text.slice(end)}`;
+}
+
+/** Update the catalog text for an imported still (default seed, override, or new variant). */
+export function updateStillCatalog(catalogText, catalog, { baseId, id, seed }) {
+  const own = catalog.scenes.find((s) => s.id === id);
+  if (!own) return addCatalogVariant(catalogText, baseId, id, seed);
+  if (stillSeed(own) !== seed) return setCatalogSeed(catalogText, id, seed);
+  return catalogText;
 }

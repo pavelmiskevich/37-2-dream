@@ -6,7 +6,7 @@
  * later — the queue lives on the PC, the laptop may sleep meanwhile.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 /** A retry of a still takes the next seed; of a clip, ten further (docs/desktop.md). */
@@ -36,6 +36,16 @@ export function stillPrompt(scene, style) {
   return `${scene.scene.replace(/[. ]+$/, '')}. ${scene.style ?? style}`;
 }
 
+/** Default seed derived from a scene id, exactly as `Scene.generation_seed` in generate.py. */
+export function defaultStillSeed(id) {
+  return createHash('sha256').update(id, 'utf8').digest().readUInt32BE(0) & 0x7fffffff;
+}
+
+/** Explicit seed from the catalog scene, or the default seed derived from its id. */
+export function stillSeed(scene) {
+  return scene.seed ?? defaultStillSeed(scene.id);
+}
+
 /** `id` or `id@seed`. */
 export function parseTarget(text) {
   const match = /^([a-z0-9][a-z0-9-]*)(?:@(\d+))?$/.exec(text);
@@ -55,12 +65,10 @@ export function stillJobs(catalog, targets, libraryIds) {
   return picked.map(({ id, seed }) => {
     const scene = scenes.get(id);
     if (!scene) throw new Error(`No still "${id}" in tools/generation/prompts.json`);
-    const catalogSeed = scene.seed;
-    if (seed === undefined && catalogSeed === undefined) throw new Error(`Still "${id}" has no seed in the catalog: give one as ${id}@<seed>`);
     return {
       kind: 'still',
       id,
-      seed: seed ?? catalogSeed,
+      seed: seed ?? stillSeed(scene),
       prompt: stillPrompt(scene, catalog.style),
       model: catalog.model,
       license: catalog.license,

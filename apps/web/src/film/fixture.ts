@@ -1,8 +1,9 @@
 import {
+  AWAKENING_TEMPERATURE,
   createSeededRng,
-  DREAM_TEMPERATURE,
   ENGINE_VERSION,
   generateProfile,
+  isWakingFrame,
   profileRng,
   streamKey,
   type CameraMove,
@@ -99,7 +100,8 @@ interface Cast {
 }
 
 function castOf(manifest: LibraryManifest): Cast {
-  const stills = manifest.assets.filter((asset) => asset.kind === 'still');
+  // Awakening frames belong to the awakening only, never inside the dream (D-030).
+  const stills = manifest.assets.filter((asset) => asset.kind === 'still' && !isWakingFrame(asset));
   const calm = stills.filter((asset) => asset.tags.mood !== 'scare');
   return {
     wide: calm.length > 0 ? calm : stills,
@@ -166,7 +168,7 @@ export function fixtureFilm(seed: DreamSeed, length: DreamLength, manifest: Libr
     shots,
     sounds,
     intrusions: [{ motif: 'vacuum', at: 11 }],
-    awakening: { reason: 'unknown', temperature: DREAM_TEMPERATURE },
+    awakening: { reason: 'unknown', temperature: AWAKENING_TEMPERATURE },
     ending: 'quiet',
   };
 }

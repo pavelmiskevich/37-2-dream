@@ -26,3 +26,6 @@ __pycache__/
 tools/comfy/out/
 tools/comfy/orders/*
 !tools/comfy/orders/example.json
+# Temporary files from generation/depth tools and library atomic writes
+tools/**/*.tmp
+apps/web/public/library/**/*.tmp
