@@ -64,8 +64,9 @@ export function cueEvents(cue: SoundCue, settings: PlayerSettings): SoundEvent[]
         pitch: 2 ** (clamp01(params.pitch ?? 0.5) - 0.5),
       });
   } else if (sound === 'stinger') {
-    if (action === 'hit' || action === 'start')
-      events.push({ type: 'stinger.hit', strength: clamp01(params.strength ?? params.volume ?? 1), soft: settings.noFlash });
+    // D-045: "без вспышек" drops the scare's sound hits entirely.
+    if (!settings.noFlash && (action === 'hit' || action === 'start'))
+      events.push({ type: 'stinger.hit', strength: clamp01(params.strength ?? params.volume ?? 1) });
   } else if (sound === 'fall_wind') {
     // The wind of a fall (#137): rises from the start, stops dead at the cut.
     if (action === 'start') events.push({ type: 'wind.start' });

@@ -139,9 +139,9 @@ describe('audio engine routing', () => {
   });
 
   /** Oscillators the stinger created for one `stinger.hit`. */
-  function hit(soft: boolean): FakeNode[] {
+  function hit(): FakeNode[] {
     const before = ctx.nodes.length;
-    engine.handle({ type: 'stinger.hit', strength: 1, soft });
+    engine.handle({ type: 'stinger.hit', strength: 1 });
     return ctx.nodes.slice(before).filter((node) => node.kind === 'oscillator');
   }
 
@@ -237,7 +237,7 @@ describe('audio engine routing', () => {
     engine.handle({ type: 'master.muffle', value: 0.6 });
     expect(muffle.frequency.value).toBeCloseTo(muffleCutoff(0.6), 6);
 
-    const tones = hit(false);
+    const tones = hit();
     expect(tones.length).toBeGreaterThan(0);
     for (const tone of tones) {
       const path = downstream(tone);
@@ -247,16 +247,6 @@ describe('audio engine routing', () => {
       // Only the stinger's own low-pass, wide open for the hit.
       const filters = [...path].filter((node) => node.kind === 'biquad');
       expect(filters.map((node) => node.frequency.value)).toEqual([9000]);
-    }
-  });
-
-  it('keeps the softened stinger dull with its own low-pass', () => {
-    engine.handle({ type: 'master.muffle', value: 0 });
-    for (const tone of hit(true)) {
-      const path = downstream(tone);
-      expect(path.has(muffle)).toBe(false);
-      const filters = [...path].filter((node) => node.kind === 'biquad');
-      expect(filters.map((node) => node.frequency.value)).toEqual([1500]);
     }
   });
 });

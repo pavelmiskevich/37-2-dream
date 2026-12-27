@@ -1,5 +1,6 @@
 import type { DreamFilm, LibraryManifest } from '@dream/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FLASH_WARNING, NO_FLASH_LABEL } from '../dream/lines';
 
 const mocks = vi.hoisted(() => ({
   fetchLibrary: vi.fn<() => Promise<LibraryManifest>>(),
@@ -169,5 +170,31 @@ describe('startFilmSandbox audio cleanup (#95)', () => {
     expect(audio.dispose).toHaveBeenCalledWith(2);
     expect(gate.hidden).toBe(false);
     expect(body.querySelector('[data-sandbox-error]')).toBeNull();
+  });
+});
+
+describe('startFilmSandbox gate (D-045)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('promises no flashes and no scares', async () => {
+    expect(FLASH_WARNING).toContain('ни вспышек, ни скримеров');
+    expect(NO_FLASH_LABEL).toBe('Без вспышек и скримеров');
+  });
+
+  it('warns and names the switch exactly like the main app', async () => {
+    const { body } = setupSandbox();
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const gate = body.querySelector('.film-gate')!;
+    expect(gate.querySelector('.film-gate-warning')!.textContent).toBe(FLASH_WARNING);
+    const option = gate.querySelector('.film-gate-option')!;
+    expect(option.children.some((child) => child.textContent === NO_FLASH_LABEL)).toBe(true);
   });
 });

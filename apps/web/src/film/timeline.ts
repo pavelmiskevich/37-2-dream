@@ -8,7 +8,7 @@ import { clamp01, smoothstep } from './math';
  */
 
 export interface PlayerSettings {
-  /** "Без вспышек" (D-009): no white flashes, no exposure flicker, softened scares. */
+  /** "Без вспышек" (D-009, D-045): no white flashes, no exposure flicker, no scares at all. */
   noFlash: boolean;
 }
 
@@ -164,18 +164,14 @@ export interface ScareState {
 
 export const NO_SCARE: Readonly<ScareState> = { punch: 0, flash: 0, shake: 0 };
 
-/** The softened scare (D-009) eases in over this long instead of hitting at once. */
-export const SOFT_SCARE_RISE = 0.12;
 /** Length of the onset flash. */
 export const SCARE_FLASH = 0.06;
 
 export function scareAt(shot: Shot, local: number, flash: boolean, settings: PlayerSettings): ScareState {
   if (!shot.scare || local < 0 || local > shot.duration) return NO_SCARE;
+  // D-045: "без вспышек" switches the scare off entirely; frame.ts keeps a black frame in its place.
+  if (settings.noFlash) return NO_SCARE;
   const decay = 1 - 0.4 * clamp01(local / Math.max(shot.duration, 1e-3));
-  if (settings.noFlash) {
-    // Softened: no flash, no shake, a dimmer frame that fades in.
-    return { punch: 0.45 * smoothstep(0, SOFT_SCARE_RISE, local) * decay, flash: 0, shake: 0 };
-  }
   return {
     punch: decay,
     flash: flash ? 1 - smoothstep(0, SCARE_FLASH, local) : 0,

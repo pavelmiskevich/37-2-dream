@@ -2,6 +2,7 @@ import { generateFilm, parseSeed, type DreamFilm, type DreamLength, type DreamSe
 // The core's test library: real ids and tags for `&library=fixture` (or when `/library/` is unavailable).
 import { TEST_LIBRARY } from '../../../../packages/dream-core/src/film/test-library';
 import { createAudioEngine, unlockAudio, type AudioEngine } from '../audio';
+import { FLASH_WARNING, NO_FLASH_LABEL } from '../dream/lines';
 import { fetchLibrary, FilmPlayer, type FrameState } from '../film';
 import { devLibrary } from '../film/dev-library';
 import { fixtureFilm } from '../film/fixture';
@@ -114,19 +115,16 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     return;
   }
 
-  // The gate: warning (D-009), «без вспышек», and the click that unlocks sound (D-010).
+  // The gate: warning (D-009, D-045), «без вспышек», and the click that unlocks sound (D-010).
+  // The warning and the switch text are the main app's (dream/lines), so both say the same thing.
   const gate = el('div', 'film-gate');
   const title = el('h1', '', '37,2 °C');
-  const warning = el(
-    'p',
-    'film-gate-warning',
-    'Во сне бывают резкие вспышки и скримеры. Если вы чувствительны к мерцанию — включите «без вспышек».',
-  );
+  const warning = el('p', 'film-gate-warning', FLASH_WARNING);
   const noFlash = document.createElement('input');
   noFlash.type = 'checkbox';
   noFlash.checked = bench.noFlash;
   const noFlashLabel = el('label', 'film-gate-option');
-  noFlashLabel.append(noFlash, ' без вспышек и резких скримеров');
+  noFlashLabel.append(noFlash, el('span', '', NO_FLASH_LABEL));
   const sleep = el('button', 'film-gate-sleep', 'Уснуть');
   sleep.type = 'button';
   const meta = el('p', 'film-gate-meta', `${film.seed} · ${film.length === 'short' ? '37 с' : `${Math.round(film.duration)} с`}`);

@@ -57,10 +57,10 @@ describe('cueEvents', () => {
     ]);
   });
 
-  it('plays the stinger, softened without flashes (D-009)', () => {
+  it('hits the stinger with flashes and drops it entirely without them (D-045)', () => {
     const cue: SoundCue = { at: 0, sound: 'stinger', action: 'hit', params: { volume: 0.9 } };
-    expect(cueEvents(cue, FLASHES_ON)).toEqual([{ type: 'stinger.hit', strength: 0.9, soft: false }]);
-    expect(cueEvents(cue, { noFlash: true })).toEqual([{ type: 'stinger.hit', strength: 0.9, soft: true }]);
+    expect(cueEvents(cue, FLASHES_ON)).toEqual([{ type: 'stinger.hit', strength: 0.9 }]);
+    expect(cueEvents(cue, { noFlash: true })).toEqual([]);
   });
 
   it('drops the mix into silence and brings it back', () => {

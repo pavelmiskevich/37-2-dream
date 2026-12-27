@@ -13,7 +13,7 @@ import {
 } from './camera';
 import { lookAt, MAX_MOTION_BLUR, SHUTTER, type LookParams } from './look';
 import { hash01 } from './math';
-import { NO_OVERLAY, overlayAt, scareAt, shotAt, type CutOverlay, type FilmPlan, type PlayerSettings, type ScareState } from './timeline';
+import { NO_OVERLAY, NO_SCARE, overlayAt, scareAt, shotAt, type CutOverlay, type FilmPlan, type PlayerSettings, type ScareState } from './timeline';
 
 /**
  * Everything the screen shows at one moment of the film, as plain numbers:
@@ -54,6 +54,9 @@ export interface FrameAsset {
 export const SCARE_PUNCH_ZOOM = 0.1;
 export const SCARE_SHAKE = 0.012;
 
+/** D-045: with "без вспышек" a scare shot holds black — the frame and its effect are fully off. */
+export const SCARE_BLACK: Readonly<CutOverlay> = { black: 1, white: 0, lids: 0 };
+
 /** Per-shot key that decorrelates the sway, weave and flicker of different shots. */
 const shotKey = (shot: Shot) => shot.index * 17 + 3;
 
@@ -74,10 +77,16 @@ export function frameAt(
   if (!at) return null;
   const { shot, local } = at;
   const ended = time >= film.duration;
+  // D-045: "без вспышек" never shows the scare frame; its place in the montage holds black.
+  const scared = shot.scare && settings.noFlash;
   // After the end the last cut holds closed (black, white or shut lids).
   const lastCut = plan.cuts[plan.cuts.length - 1];
-  const overlay = ended ? (lastCut ? overlayAt(plan.cuts, lastCut.at - 1e-6) : NO_OVERLAY) : overlayAt(plan.cuts, time);
-  const scare = scareAt(shot, local, plan.scareFlash[at.index] ?? false, settings);
+  const overlay = scared
+    ? SCARE_BLACK
+    : ended
+      ? (lastCut ? overlayAt(plan.cuts, lastCut.at - 1e-6) : NO_OVERLAY)
+      : overlayAt(plan.cuts, time);
+  const scare = scared ? NO_SCARE : scareAt(shot, local, plan.scareFlash[at.index] ?? false, settings);
 
   const imageAspect = asset?.aspect ?? 16 / 9;
   const strength = asset?.depth ? shot.parallax : 0;
