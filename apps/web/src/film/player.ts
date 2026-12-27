@@ -262,16 +262,18 @@ export class FilmPlayer {
   }
 
   private fireCues(time: number): void {
+    const film = this.film;
+    const atEnd = film !== null && time >= film.duration;
     const audio = this.audio;
     // Cues go out early by the output latency, so they are heard on their frame.
     const lead = this.clock.latency();
     const to = time + lead;
     if (audio) {
-      for (const cue of dueCues(this.cues, this.cueTime, to)) {
+      for (const cue of dueCues(this.cues, this.cueTime, to, atEnd)) {
         for (const event of cueEvents(cue, this.settings)) audio.handle(event);
       }
     }
-    this.cueTime = Math.max(this.cueTime, to);
+    this.cueTime = atEnd ? Infinity : Math.max(this.cueTime, to);
   }
 
   /** Plays the clip of the shot on screen in step with the film clock; pauses any other. */

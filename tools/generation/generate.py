@@ -30,7 +30,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import thermal
 
@@ -191,10 +191,11 @@ def empty_manifest() -> dict[str, Any]:
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
-    if not path.exists():
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
         return empty_manifest()
-    with path.open(encoding="utf-8") as fh:
-        data = json.load(fh)
     if data.get("version") != 1 or not isinstance(data.get("assets"), list):
         raise ValueError(f"{path}: not a LibraryManifest v1")
     return data
@@ -259,6 +260,85 @@ def existing_ids(library: Path, manifest: dict[str, Any]) -> set[str]:
     if stills.is_dir():
         ids |= {p.stem for p in stills.glob("*.webp")}
     return ids
+
+
+class ManifestMissingError(RuntimeError):
+    """library.json is missing while still files already exist on disk."""
+
+
+def _existing_stills(library: Path) -> list[Path]:
+    stills = library / STILLS_DIR
+    if not stills.is_dir():
+        return []
+    return sorted(p for p in stills.glob("*.webp") if p.is_file())
+
+
+def _pending(path: Path) -> Path:
+    return path.with_suffix(".webp.pending.tmp")
+
+
+def _identity(path: Path) -> str:
+    # A rename keeps the file id. Also detect an in-place rewrite by ffmpeg.
+    info = path.stat()
+    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}"
+
+
+def _owns_pending_still(path: Path) -> bool:
+    try:
+        return _pending(path).read_text(encoding="ascii") == _identity(path)
+    except (OSError, UnicodeError):
+        return False
+
+
+def cleanup_orphan_stills(
+    library: Path,
+    manifest: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    allow_still_cleanup: bool | None = None,
+) -> list[str]:
+    """Remove only this generator's abandoned writes in ``library``.
+
+    When ``library.json`` is missing and ``manifest`` has no assets, still
+    files are preserved unless ``allow_still_cleanup=True`` is passed
+    explicitly, so a lost manifest can never wipe an existing library.
+    Returns POSIX-style paths relative to ``library`` in sorted order.
+    """
+    if allow_still_cleanup is None:
+        allow_still_cleanup = (library / MANIFEST_NAME).exists() or bool(manifest["assets"])
+    registered_ids = {
+        a["id"] for a in manifest["assets"] if a.get("kind", "still") == "still"
+    }
+    registered_files = {
+        str(a["file"]).replace("\\", "/")
+        for a in manifest["assets"]
+        if a.get("file")
+    }
+    targets: list[Path] = []
+    if library.is_dir():
+        # mkstemp adds a random suffix. ComfyUI owns the bare library.json.tmp.
+        targets.extend(p for p in library.glob(f"{MANIFEST_NAME}?*.tmp") if p.is_file())
+    stills = library / STILLS_DIR
+    if stills.is_dir():
+        targets.extend(p for p in stills.glob("*.webp.tmp") if p.is_file())
+        if allow_still_cleanup:
+            for marker in stills.glob("*.webp.pending.tmp"):
+                if not marker.is_file():
+                    continue
+                targets.append(marker)
+                p = marker.with_name(marker.name.removesuffix(".pending.tmp"))
+                rel = p.relative_to(library).as_posix()
+                if p.is_file() and p.stem not in registered_ids and rel not in registered_files:
+                    targets.append(p)
+    targets.sort(key=lambda p: p.relative_to(library).as_posix())
+    removed: list[str] = []
+    for p in targets:
+        if p.suffix.lower() == ".webp" and not _owns_pending_still(p):
+            continue
+        if not dry_run:
+            p.unlink(missing_ok=True)
+        removed.append(p.relative_to(library).as_posix())
+    return removed
 
 
 # --------------------------------------------------------------------------
@@ -448,9 +528,14 @@ class Generator:
             f"{time.monotonic() - started:.1f} s (with rests); text encoder unloaded"
         )
 
-    def load(self) -> None:
+    def load(self, watchdog: thermal.Watchdog | None = None) -> None:
         from diffusers import ZImagePipeline
 
+        def check_watchdog() -> None:
+            if watchdog is not None:
+                watchdog.check()
+
+        check_watchdog()
         started = time.monotonic()
         if self.two_stage:
             from diffusers import AutoencoderKL, FlowMatchEulerDiscreteScheduler, ZImageTransformer2DModel
@@ -470,15 +555,18 @@ class Generator:
                 transformer = ZImageTransformer2DModel.from_pretrained(
                     self.model_id, subfolder="transformer", torch_dtype=self.dtype, device_map=self.device
                 )
+            check_watchdog()
             vae = AutoencoderKL.from_pretrained(self.model_id, subfolder="vae", torch_dtype=self.dtype).to(
                 self.device
             )
+            check_watchdog()
             scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(self.model_id, subfolder="scheduler")
             self.pipe = ZImagePipeline(
                 scheduler=scheduler, vae=vae, text_encoder=None, tokenizer=None, transformer=transformer
             )
         else:
             self.pipe = ZImagePipeline.from_pretrained(self.model_id, torch_dtype=self.dtype)
+            check_watchdog()
             if self.offload:
                 self.pipe.enable_model_cpu_offload(device=self.device)
             else:
@@ -528,8 +616,56 @@ class Generator:
 def save_webp(image: Any, path: Path, quality: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".webp.tmp")
-    image.save(tmp, format="WEBP", quality=quality, method=6)
-    os.replace(tmp, path)
+    try:
+        image.save(tmp, format="WEBP", quality=quality, method=6)
+        # Publish proof of ownership before the final name becomes visible.
+        _pending(path).write_text(_identity(tmp), encoding="ascii")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _manifest_registers(manifest_path: Path, asset_id: str) -> bool | None:
+    """None means the commit could not be verified. Leave it for the next run."""
+    try:
+        assets = load_manifest(manifest_path)["assets"]
+    except (OSError, ValueError):
+        return None
+    return any(isinstance(a, dict) and a.get("id") == asset_id for a in assets)
+
+
+def commit_still(
+    image: Any,
+    scene: Scene,
+    catalog: Catalog,
+    library: Path,
+    manifest_path: Path,
+    *,
+    width: int,
+    height: int,
+    quality: int,
+    source: str,
+    writer: Callable[[Path, Any], None] = write_json_atomic,
+) -> None:
+    """Save a still and update ``library.json``, rolling back a new orphan on failure."""
+    webp_path = library / STILLS_DIR / f"{scene.id}.webp"
+    existed_before = webp_path.exists()
+    try:
+        save_webp(image, webp_path, quality)
+        manifest = upsert_asset(
+            load_manifest(manifest_path),
+            make_asset(scene, catalog, width=width, height=height, source=source),
+        )
+        writer(manifest_path, manifest)
+    except BaseException:
+        registered = _manifest_registers(manifest_path, scene.id)
+        if registered is not None:
+            if not registered and not existed_before and _owns_pending_still(webp_path):
+                webp_path.unlink(missing_ok=True)
+            _pending(webp_path).unlink(missing_ok=True)
+        raise
+    _pending(webp_path).unlink(missing_ok=True)
 
 
 # --------------------------------------------------------------------------
@@ -587,6 +723,49 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _prepare_run(
+    args: argparse.Namespace,
+    catalog: Catalog,
+    profile: thermal.Profile,
+    device: str,
+    manifest_path: Path,
+) -> list[Scene]:
+    manifest_exists = manifest_path.exists()
+    if not manifest_exists:
+        stills = _existing_stills(args.library)
+        if stills:
+            raise ManifestMissingError(
+                f"{manifest_path} is missing while {len(stills)} still file(s) exist in "
+                f"{args.library / STILLS_DIR}; refusing to delete stills. "
+                "Restore library.json before running generation or cleanup."
+            )
+    manifest = load_manifest(manifest_path)
+    cleaned = cleanup_orphan_stills(
+        args.library,
+        manifest,
+        dry_run=args.dry_run,
+        allow_still_cleanup=manifest_exists,
+    )
+    if cleaned:
+        action = "would clean" if args.dry_run else "cleaned"
+        print(f"[gen] {action} {len(cleaned)} orphan/temp file(s): {', '.join(cleaned)}")
+    existing = existing_ids(args.library, manifest)
+    if args.dry_run and cleaned:
+        orphan_stems = {Path(rel).stem for rel in cleaned if rel.endswith(".webp")}
+        existing -= orphan_stems
+    todo = select_scenes(
+        catalog,
+        existing,
+        ids=args.ids,
+        max_priority=args.max_priority,
+        limit=args.limit,
+    )
+    print(f"[gen] profile {profile.name}, device {device}, {len(todo)} frame(s) to generate")
+    for scene in todo:
+        print(f"  p{scene.priority} {scene.id} seed={scene.generation_seed()}")
+    return todo
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -605,24 +784,21 @@ def main(argv: list[str] | None = None) -> int:
 
     catalog = load_catalog(args.catalog)
     manifest_path = args.library / MANIFEST_NAME
-    manifest = load_manifest(manifest_path)
-    todo = select_scenes(
-        catalog,
-        existing_ids(args.library, manifest),
-        ids=args.ids,
-        max_priority=args.max_priority,
-        limit=args.limit,
-    )
-    print(f"[gen] profile {profile.name}, device {device}, {len(todo)} frame(s) to generate")
-    for scene in todo:
-        print(f"  p{scene.priority} {scene.id} seed={scene.generation_seed()}")
-    if args.dry_run or not todo:
+    if args.dry_run:
+        try:
+            _prepare_run(args, catalog, profile, device, manifest_path)
+        except ManifestMissingError as exc:
+            print(f"[gen] {exc}", file=sys.stderr)
+            return 1
         return 0
 
-    log = thermal.ThermalLog(thermal.log_path_from_args(args))
-    print(f"[thermal] {thermal.describe(limits)}; log {log.path}")
     try:
         with thermal.FileLock(args.lock):
+            todo = _prepare_run(args, catalog, profile, device, manifest_path)
+            if not todo:
+                return 0
+            log = thermal.ThermalLog(thermal.log_path_from_args(args))
+            print(f"[thermal] {thermal.describe(limits)}; log {log.path}")
             guard = thermal.ThermalGuard(profile.sensor(), limits, log)
             guard.start()
             guard.wait_until_cool()  # do not even load the model while hot
@@ -643,8 +819,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.encode_only:
                 print("[gen] prompts encoded; --encode-only: no frames")
                 return 0
-            guard.wait_until_cool()
-            gen.load()
+            # Loading the transformer is heavy model work too: protected, but not a frame.
+            guard.run("load-transformer", lambda wd: gen.load(wd), counts=False)
             for n, scene in enumerate(todo, 1):
                 print(f"[gen] {n}/{len(todo)} {scene.id}")
                 image = guard.run(
@@ -659,12 +835,17 @@ def main(argv: list[str] | None = None) -> int:
                         watchdog=wd,
                     ),
                 )
-                save_webp(image, args.library / STILLS_DIR / f"{scene.id}.webp", args.quality)
-                manifest = upsert_asset(
-                    load_manifest(manifest_path),
-                    make_asset(scene, catalog, width=args.width, height=args.height, source=profile.source),
+                commit_still(
+                    image,
+                    scene,
+                    catalog,
+                    args.library,
+                    manifest_path,
+                    width=args.width,
+                    height=args.height,
+                    quality=args.quality,
+                    source=profile.source,
                 )
-                write_json_atomic(manifest_path, manifest)
                 mem = _device_memory(gen.torch, device)
                 peak = _process_peak_gib()
                 print(
@@ -673,6 +854,9 @@ def main(argv: list[str] | None = None) -> int:
                     + (f"; device peak {mem[0]:.1f} GiB allocated / {mem[1]:.1f} GiB reserved" if mem else "")
                     + (f"; process peak {peak:.1f} GiB" if peak else "")
                 )
+    except ManifestMissingError as exc:
+        print(f"[gen] {exc}", file=sys.stderr)
+        return 1
     except thermal.GuardRefused as exc:
         print(f"[thermal] refused: {exc}", file=sys.stderr)
         return thermal.EXIT_REFUSED

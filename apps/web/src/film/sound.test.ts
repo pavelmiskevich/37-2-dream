@@ -133,6 +133,16 @@ describe('dueCues', () => {
     expect(dueCues(cues, 3, 3)).toEqual([]);
   });
 
+  it('includes cues at `to` only when includeEnd is true', () => {
+    expect(dueCues(cues, 0, 1, true).map((cue) => cue.at)).toEqual([0, 1]);
+    expect(dueCues(cues, 3, 3, true).map((cue) => cue.at)).toEqual([3]);
+    expect(dueCues(cues, 2, 2.5, true).map((cue) => cue.at)).toEqual([2]);
+    // The hit at 1 is stale when to = 2 (2 - 1 > STALE_HIT), while the state cue at 2 still fires.
+    expect(dueCues(cues, 1, 2, true).map((cue) => cue.at)).toEqual([2]);
+    expect(dueCues(cues, 2.01, 2.5, true)).toEqual([]);
+    expect(dueCues(cues, Infinity, 3, true)).toEqual([]);
+  });
+
   it('skips one-shots reached too late but always applies state changes', () => {
     // A stalled tab jumps from 0.5 to 3.5 s: the beep is stale, the start is not.
     const due = dueCues(cues, 0.5, 3 + STALE_HIT / 2);
