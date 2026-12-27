@@ -1,5 +1,5 @@
 {
-  "engineVersion": 16,
+  "engineVersion": 17,
   "seed": "DREAM-0000-0000-0000",
   "length": "long",
   "duration": 156.6,
@@ -2050,7 +2050,7 @@
       }
     },
     {
-      "at": 22.861,
+      "at": 22.922,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2059,7 +2059,7 @@
       }
     },
     {
-      "at": 22.861,
+      "at": 22.922,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2144,7 +2144,7 @@
       }
     },
     {
-      "at": 38.301,
+      "at": 38.664,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2153,7 +2153,7 @@
       }
     },
     {
-      "at": 38.301,
+      "at": 38.664,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2264,7 +2264,7 @@
       }
     },
     {
-      "at": 56.827,
+      "at": 57.346,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2273,7 +2273,7 @@
       }
     },
     {
-      "at": 56.827,
+      "at": 57.346,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2282,7 +2282,7 @@
       }
     },
     {
-      "at": 56.827,
+      "at": 57.346,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2412,7 +2412,7 @@
       }
     },
     {
-      "at": 73.484,
+      "at": 73.905,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2421,7 +2421,7 @@
       }
     },
     {
-      "at": 73.484,
+      "at": 73.905,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2430,7 +2430,7 @@
       }
     },
     {
-      "at": 73.484,
+      "at": 73.905,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2551,7 +2551,7 @@
       }
     },
     {
-      "at": 91.582,
+      "at": 91.584,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2560,7 +2560,7 @@
       }
     },
     {
-      "at": 91.582,
+      "at": 91.584,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2569,7 +2569,7 @@
       }
     },
     {
-      "at": 91.582,
+      "at": 91.584,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2613,33 +2613,6 @@
       }
     },
     {
-      "at": 102.963,
-      "sound": "hum",
-      "action": "set",
-      "params": {
-        "volume": 0.361,
-        "muffle": 0.3
-      }
-    },
-    {
-      "at": 102.963,
-      "sound": "monitor",
-      "action": "set",
-      "params": {
-        "volume": 0.461,
-        "tempo": 0.246
-      }
-    },
-    {
-      "at": 102.963,
-      "sound": "vacuum",
-      "action": "set",
-      "params": {
-        "volume": 0.677,
-        "turbine": 0.459
-      }
-    },
-    {
       "at": 103.004,
       "sound": "silence",
       "action": "stop"
@@ -2651,6 +2624,24 @@
       "params": {
         "volume": 1,
         "turbine": 1
+      }
+    },
+    {
+      "at": 103.549,
+      "sound": "hum",
+      "action": "set",
+      "params": {
+        "volume": 0.361,
+        "muffle": 0.3
+      }
+    },
+    {
+      "at": 103.549,
+      "sound": "monitor",
+      "action": "set",
+      "params": {
+        "volume": 0.461,
+        "tempo": 0.246
       }
     },
     {
@@ -2775,7 +2766,7 @@
       }
     },
     {
-      "at": 121.9,
+      "at": 122.05,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2784,7 +2775,7 @@
       }
     },
     {
-      "at": 121.9,
+      "at": 122.05,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2793,7 +2784,7 @@
       }
     },
     {
-      "at": 121.9,
+      "at": 122.05,
       "sound": "vacuum",
       "action": "set",
       "params": {
@@ -2815,33 +2806,6 @@
       }
     },
     {
-      "at": 125.934,
-      "sound": "hum",
-      "action": "set",
-      "params": {
-        "volume": 0.48,
-        "muffle": 0.6
-      }
-    },
-    {
-      "at": 125.934,
-      "sound": "monitor",
-      "action": "set",
-      "params": {
-        "volume": 0.58,
-        "tempo": 0.51
-      }
-    },
-    {
-      "at": 125.934,
-      "sound": "vacuum",
-      "action": "set",
-      "params": {
-        "volume": 0.773,
-        "turbine": 0.659
-      }
-    },
-    {
       "at": 125.983,
       "sound": "silence",
       "action": "stop"
@@ -2852,6 +2816,33 @@
       "action": "hit",
       "params": {
         "volume": 1
+      }
+    },
+    {
+      "at": 126.236,
+      "sound": "hum",
+      "action": "set",
+      "params": {
+        "volume": 0.48,
+        "muffle": 0.6
+      }
+    },
+    {
+      "at": 126.236,
+      "sound": "monitor",
+      "action": "set",
+      "params": {
+        "volume": 0.58,
+        "tempo": 0.51
+      }
+    },
+    {
+      "at": 126.236,
+      "sound": "vacuum",
+      "action": "set",
+      "params": {
+        "volume": 0.773,
+        "turbine": 0.659
       }
     },
     {
@@ -2976,7 +2967,16 @@
       }
     },
     {
-      "at": 141.633,
+      "at": 141.802,
+      "sound": "vacuum",
+      "action": "set",
+      "params": {
+        "volume": 0.838,
+        "turbine": 0.81
+      }
+    },
+    {
+      "at": 142.207,
       "sound": "hum",
       "action": "set",
       "params": {
@@ -2985,7 +2985,7 @@
       }
     },
     {
-      "at": 141.633,
+      "at": 142.207,
       "sound": "monitor",
       "action": "set",
       "params": {
@@ -2994,21 +2994,12 @@
       }
     },
     {
-      "at": 141.633,
+      "at": 142.207,
       "sound": "vacuum",
       "action": "set",
       "params": {
         "volume": 0.84,
         "turbine": 0.814
-      }
-    },
-    {
-      "at": 141.802,
-      "sound": "vacuum",
-      "action": "set",
-      "params": {
-        "volume": 0.838,
-        "turbine": 0.81
       }
     },
     {
