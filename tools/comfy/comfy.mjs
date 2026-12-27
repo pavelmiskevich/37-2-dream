@@ -204,6 +204,7 @@ async function fetchOnce(client, opts) {
       else {
         // Neither queued nor in the history: ComfyUI was restarted, the job is gone.
         job.state = 'lost';
+        writeJsonAtomic(queuePath, record);
         console.log(`lost   ${name}: not on the server any more (restarted?) — queue it again`);
       }
       continue;
@@ -211,6 +212,7 @@ async function fetchOnce(client, opts) {
     if (state === 'error') {
       job.state = 'error';
       job.error = message;
+      writeJsonAtomic(queuePath, record);
       console.log(`error  ${name}: ${message}`);
       continue;
     }
@@ -218,15 +220,17 @@ async function fetchOnce(client, opts) {
     if (files.length === 0) {
       job.state = 'error';
       job.error = 'finished without an output file';
+      writeJsonAtomic(queuePath, record);
       console.log(`error  ${name}: finished without an output file`);
       continue;
     }
-    job.files = [];
+    const localFiles = [];
     for (const [i, file] of files.entries()) {
       const local = `${name}${files.length > 1 ? `-${i + 1}` : ''}${extname(file.filename)}`;
       writeFileSync(join(opts.out, local), await client.view(file));
-      job.files.push(local);
+      localFiles.push(local);
     }
+    job.files = localFiles;
     // Next to the files: what they are, for the owner's review and for `import`.
     writeJsonAtomic(join(opts.out, `${name}.json`), {
       kind: job.kind,
@@ -243,9 +247,10 @@ async function fetchOnce(client, opts) {
     });
     job.state = 'fetched';
     delete job.error;
+    // Saved after every state change: a failure halfway keeps earlier progress on record.
+    writeJsonAtomic(queuePath, record);
     console.log(`fetched ${job.files.join(', ')}`);
   }
-  writeJsonAtomic(queuePath, record);
   return waiting;
 }
 
@@ -304,10 +309,11 @@ async function runOrder(opts, path) {
     const jobs = plannedJobs(kind, targets === 'missing' ? [] : targets.map(parseTarget), variants, opts.library);
     const fresh = notQueued(jobs, readQueue(queuePath), false);
     if (fresh.length > 0) {
-      // Z-Image and Wan do not fit in 16 GB together: the stills' model goes before the clips come.
-      if (kind === 'clip' && readQueue(queuePath).jobs.some((job) => job.kind === 'still')) {
+      // Z-Image and Wan do not fit in 16 GB together: unload before switching between stills and clips.
+      const otherKind = kind === 'clip' ? 'still' : 'clip';
+      if (readQueue(queuePath).jobs.some((job) => job.kind === otherKind)) {
         await client.free();
-        console.log('Models unloaded before the clips.');
+        console.log(`Models unloaded before the ${kind}s.`);
       }
       await submitJobs(client, kind, fresh, o);
     }
@@ -315,6 +321,15 @@ async function runOrder(opts, path) {
     if (waiting > 0) {
       console.log(`NOT FINISHED: ${waiting} job(s) still on the PC. Run the same command again.`);
       return finish(EXIT.again);
+    }
+    if (kind === 'still') {
+      const retryable = readQueue(queuePath).jobs.filter(
+        (job) => job.kind === 'still' && (job.state === 'error' || job.state === 'lost') && (job.attempt ?? 1) < MAX_ATTEMPTS,
+      );
+      if (retryable.length > 0) {
+        console.log(`NOT FINISHED: ${retryable.length} still(s) failed and get one more try before clips. Run the same command again.`);
+        return finish(EXIT.again);
+      }
     }
   }
   const failed = readQueue(queuePath).jobs.filter((job) => job.state === 'error' || job.state === 'lost');
