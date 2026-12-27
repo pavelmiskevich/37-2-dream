@@ -191,10 +191,11 @@ def empty_manifest() -> dict[str, Any]:
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
-    if not path.exists():
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
         return empty_manifest()
-    with path.open(encoding="utf-8") as fh:
-        data = json.load(fh)
     if data.get("version") != 1 or not isinstance(data.get("assets"), list):
         raise ValueError(f"{path}: not a LibraryManifest v1")
     return data
@@ -272,6 +273,23 @@ def _existing_stills(library: Path) -> list[Path]:
     return sorted(p for p in stills.glob("*.webp") if p.is_file())
 
 
+def _pending(path: Path) -> Path:
+    return path.with_suffix(".webp.pending.tmp")
+
+
+def _identity(path: Path) -> str:
+    # A rename keeps the file id. Also detect an in-place rewrite by ffmpeg.
+    info = path.stat()
+    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}"
+
+
+def _owns_pending_still(path: Path) -> bool:
+    try:
+        return _pending(path).read_text(encoding="ascii") == _identity(path)
+    except (OSError, UnicodeError):
+        return False
+
+
 def cleanup_orphan_stills(
     library: Path,
     manifest: dict[str, Any],
@@ -279,7 +297,7 @@ def cleanup_orphan_stills(
     dry_run: bool = False,
     allow_still_cleanup: bool | None = None,
 ) -> list[str]:
-    """Remove unregistered stills and leftover temp files in ``library``.
+    """Remove only this generator's abandoned writes in ``library``.
 
     When ``library.json`` is missing and ``manifest`` has no assets, still
     files are preserved unless ``allow_still_cleanup=True`` is passed
@@ -298,20 +316,25 @@ def cleanup_orphan_stills(
     }
     targets: list[Path] = []
     if library.is_dir():
-        targets.extend(p for p in library.glob("*.tmp") if p.is_file())
+        # mkstemp adds a random suffix. ComfyUI owns the bare library.json.tmp.
+        targets.extend(p for p in library.glob(f"{MANIFEST_NAME}?*.tmp") if p.is_file())
     stills = library / STILLS_DIR
     if stills.is_dir():
-        targets.extend(p for p in stills.glob("*.tmp") if p.is_file())
+        targets.extend(p for p in stills.glob("*.webp.tmp") if p.is_file())
         if allow_still_cleanup:
-            for p in stills.glob("*.webp"):
-                if not p.is_file():
+            for marker in stills.glob("*.webp.pending.tmp"):
+                if not marker.is_file():
                     continue
+                targets.append(marker)
+                p = marker.with_name(marker.name.removesuffix(".pending.tmp"))
                 rel = p.relative_to(library).as_posix()
-                if p.stem not in registered_ids and rel not in registered_files:
+                if p.is_file() and p.stem not in registered_ids and rel not in registered_files:
                     targets.append(p)
     targets.sort(key=lambda p: p.relative_to(library).as_posix())
     removed: list[str] = []
     for p in targets:
+        if p.suffix.lower() == ".webp" and not _owns_pending_still(p):
+            continue
         if not dry_run:
             p.unlink(missing_ok=True)
         removed.append(p.relative_to(library).as_posix())
@@ -587,18 +610,20 @@ def save_webp(image: Any, path: Path, quality: int) -> None:
     tmp = path.with_suffix(".webp.tmp")
     try:
         image.save(tmp, format="WEBP", quality=quality, method=6)
+        # Publish proof of ownership before the final name becomes visible.
+        _pending(path).write_text(_identity(tmp), encoding="ascii")
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
-def _manifest_registers(manifest_path: Path, asset_id: str) -> bool:
-    """True if ``library.json`` on disk already lists ``asset_id`` (best effort)."""
+def _manifest_registers(manifest_path: Path, asset_id: str) -> bool | None:
+    """None means the commit could not be verified. Leave it for the next run."""
     try:
         assets = load_manifest(manifest_path)["assets"]
     except (OSError, ValueError):
-        return False
+        return None
     return any(isinstance(a, dict) and a.get("id") == asset_id for a in assets)
 
 
@@ -613,27 +638,26 @@ def commit_still(
     height: int,
     quality: int,
     source: str,
-    saver: Callable[[Any, Path, int], None] = save_webp,
     writer: Callable[[Path, Any], None] = write_json_atomic,
 ) -> None:
     """Save a still and update ``library.json``, rolling back a new orphan on failure."""
     webp_path = library / STILLS_DIR / f"{scene.id}.webp"
     existed_before = webp_path.exists()
     try:
-        saver(image, webp_path, quality)
+        save_webp(image, webp_path, quality)
         manifest = upsert_asset(
             load_manifest(manifest_path),
             make_asset(scene, catalog, width=width, height=height, source=source),
         )
         writer(manifest_path, manifest)
     except BaseException:
-        # The interrupt may land right after the manifest reached disk: ask the
-        # manifest itself. Deleting a frame it already registers would strand
-        # the entry, and existing_ids would skip the lost scene forever. If the
-        # manifest does not list the id, the commit never landed: undo the file.
-        if not existed_before and not _manifest_registers(manifest_path, scene.id):
-            webp_path.unlink(missing_ok=True)
+        registered = _manifest_registers(manifest_path, scene.id)
+        if registered is not None:
+            if not registered and not existed_before and _owns_pending_still(webp_path):
+                webp_path.unlink(missing_ok=True)
+            _pending(webp_path).unlink(missing_ok=True)
         raise
+    _pending(webp_path).unlink(missing_ok=True)
 
 
 # --------------------------------------------------------------------------

@@ -88,10 +88,6 @@ class CommitStillTest(unittest.TestCase):
             manifest_path = library / generate.MANIFEST_NAME
             webp_path = library / generate.STILLS_DIR / "a.webp"
 
-            def fake_saver(_image: object, path: Path, _quality: int) -> None:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b"new-webp")
-
             def fake_writer(_path: Path, _data: object) -> None:
                 raise error
 
@@ -106,7 +102,6 @@ class CommitStillTest(unittest.TestCase):
                     height=720,
                     quality=82,
                     source="local-laptop",
-                    saver=fake_saver,
                     writer=fake_writer,
                 )
             self.assertFalse(webp_path.exists())
@@ -153,15 +148,12 @@ class CommitStillTest(unittest.TestCase):
             webp_path.parent.mkdir(parents=True)
             webp_path.write_bytes(b"existing-webp")
 
-            def fake_saver(_image: object, path: Path, _quality: int) -> None:
-                path.write_bytes(b"updated-webp")
-
             def fake_writer(_path: Path, _data: object) -> None:
                 raise RuntimeError("manifest write failed")
 
             with self.assertRaisesRegex(RuntimeError, "manifest write failed"):
                 generate.commit_still(
-                    FakeImage(),
+                    FakeImage(payload=b"updated-webp"),
                     scene,
                     catalog,
                     library,
@@ -170,11 +162,33 @@ class CommitStillTest(unittest.TestCase):
                     height=720,
                     quality=82,
                     source="local-laptop",
-                    saver=fake_saver,
                     writer=fake_writer,
                 )
             self.assertTrue(webp_path.exists())
             self.assertEqual(webp_path.read_bytes(), b"updated-webp")
+
+    def test_preserves_webp_when_rollback_cannot_verify_the_commit(self) -> None:
+        catalog = make_catalog("a")
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            manifest = library / generate.MANIFEST_NAME
+
+            def interrupted_writer(path: Path, data: object) -> None:
+                generate.write_json_atomic(path, data)
+                raise KeyboardInterrupt
+
+            with mock.patch.object(
+                generate, "load_manifest", side_effect=[generate.empty_manifest(), PermissionError("manifest busy")]
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    generate.commit_still(
+                        FakeImage(), catalog.scenes[0], catalog, library, manifest,
+                        width=1280, height=720, quality=82, source="local-laptop",
+                        writer=interrupted_writer,
+                    )
+
+            asset = generate.load_manifest(manifest)["assets"][0]
+            self.assertEqual((library / asset["file"]).read_bytes(), b"webp")
 
     def test_keeps_registered_webp_on_interrupt_right_after_manifest_write(self) -> None:
         catalog = make_catalog("a")
@@ -184,17 +198,13 @@ class CommitStillTest(unittest.TestCase):
             manifest_path = library / generate.MANIFEST_NAME
             webp_path = library / generate.STILLS_DIR / "a.webp"
 
-            def fake_saver(_image: object, path: Path, _quality: int) -> None:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b"new-webp")
-
             def committed_then_interrupt(path: Path, data: object) -> None:
                 generate.write_json_atomic(path, data)  # manifest lands on disk
                 raise KeyboardInterrupt  # Ctrl+C right after the write
 
             with self.assertRaises(KeyboardInterrupt):
                 generate.commit_still(
-                    FakeImage(),
+                    FakeImage(payload=b"new-webp"),
                     scene,
                     catalog,
                     library,
@@ -203,7 +213,6 @@ class CommitStillTest(unittest.TestCase):
                     height=720,
                     quality=82,
                     source="local-laptop",
-                    saver=fake_saver,
                     writer=committed_then_interrupt,
                 )
             self.assertTrue(webp_path.exists())
@@ -215,6 +224,41 @@ class CommitStillTest(unittest.TestCase):
 
 
 class CleanupOrphanStillsTest(unittest.TestCase):
+    def test_cleanup_leaves_an_unfinished_comfy_import_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            manifest_path = library / generate.MANIFEST_NAME
+            generate.write_json_atomic(manifest_path, generate.empty_manifest())
+            imported = library / "stills/importing.webp"
+            imported.parent.mkdir()
+            imported.write_bytes(b"imported")
+            other = imported.with_name("other.WEBP")
+            other.write_bytes(b"other")
+            pending = library / "library.json.tmp"
+            pending.write_text(json.dumps({"version": 1, "assets": [
+                {"id": "importing", "file": "stills/importing.webp", "kind": "still"},
+            ]}), encoding="utf-8")
+
+            generate.cleanup_orphan_stills(library, generate.load_manifest(manifest_path))
+            self.assertTrue(imported.exists())
+            self.assertTrue(other.exists())
+            self.assertTrue(pending.exists())
+            pending.replace(manifest_path)
+            asset = generate.load_manifest(manifest_path)["assets"][0]
+            self.assertEqual((library / asset["file"]).read_bytes(), b"imported")
+
+    def test_cleanup_preserves_import_that_replaced_an_abandoned_frame(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp)
+            manifest = generate.empty_manifest()
+            generate.write_json_atomic(library / generate.MANIFEST_NAME, manifest)
+            frame = library / "stills/a.webp"
+            generate.save_webp(FakeImage(), frame, 82)
+            frame.write_bytes(b"replaced by import")
+            generate.cleanup_orphan_stills(library, manifest)
+            self.assertTrue(frame.exists())
+            self.assertEqual(frame.read_bytes(), b"replaced by import")
+
     def test_removes_orphan_webp_and_tmp_keeps_registered_and_unblocks_existing_ids(self) -> None:
         catalog = make_catalog("a", "custom", "orphan")
         manifest = {
@@ -229,7 +273,9 @@ class CleanupOrphanStillsTest(unittest.TestCase):
             library = Path(tmp)
             stills = library / generate.STILLS_DIR
             stills.mkdir(parents=True)
-            for name in ("a.webp", "custom-name.webp", "orphan.webp", "c.webp", "orphan.webp.tmp", "extra.tmp"):
+            for name in ("a.webp", "custom-name.webp", "orphan.webp", "c.webp"):
+                generate.save_webp(FakeImage(), stills / name, 82)
+            for name in ("orphan.webp.tmp", "extra.tmp"):
                 (stills / name).write_bytes(b"data")
             (library / "library.json123.tmp").write_bytes(b"data")
 
@@ -239,14 +285,18 @@ class CleanupOrphanStillsTest(unittest.TestCase):
                 removed,
                 [
                     "library.json123.tmp",
+                    "stills/a.webp.pending.tmp",
                     "stills/c.webp",
-                    "stills/extra.tmp",
+                    "stills/c.webp.pending.tmp",
+                    "stills/custom-name.webp.pending.tmp",
                     "stills/orphan.webp",
+                    "stills/orphan.webp.pending.tmp",
                     "stills/orphan.webp.tmp",
                 ],
             )
             self.assertTrue((stills / "a.webp").exists())
             self.assertTrue((stills / "custom-name.webp").exists())
+            self.assertTrue((stills / "extra.tmp").exists())
             for rel in removed:
                 self.assertFalse((library / rel).exists(), rel)
             self.assertNotIn("orphan", generate.existing_ids(library, manifest))
@@ -262,11 +312,11 @@ class CleanupOrphanStillsTest(unittest.TestCase):
             (library / generate.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
             orphan = stills / "orphan.webp"
             tmp_file = library / "library.json999.tmp"
-            orphan.write_bytes(b"data")
+            generate.save_webp(FakeImage(), orphan, 82)
             tmp_file.write_bytes(b"data")
 
             removed = generate.cleanup_orphan_stills(library, manifest, dry_run=True)
-            self.assertEqual(removed, ["library.json999.tmp", "stills/orphan.webp"])
+            self.assertEqual(removed, ["library.json999.tmp", "stills/orphan.webp", "stills/orphan.webp.pending.tmp"])
             self.assertTrue(orphan.exists())
             self.assertTrue(tmp_file.exists())
 
@@ -408,7 +458,7 @@ class CleanupOrphanStillsTest(unittest.TestCase):
             stills = library / generate.STILLS_DIR
             stills.mkdir(parents=True)
             orphan = stills / "orphan.webp"
-            orphan.write_bytes(b"orphan")
+            generate.save_webp(FakeImage(), orphan, 82)
             (library / generate.MANIFEST_NAME).write_text(
                 json.dumps(generate.empty_manifest()), encoding="utf-8"
             )
@@ -420,7 +470,7 @@ class CleanupOrphanStillsTest(unittest.TestCase):
                 )
             output = buf.getvalue()
             self.assertEqual(rc, 0)
-            self.assertIn("would clean 1 orphan/temp file(s): stills/orphan.webp", output)
+            self.assertIn("would clean 2 orphan/temp file(s): stills/orphan.webp, stills/orphan.webp.pending.tmp", output)
             self.assertIn("orphan", output)
             self.assertTrue(orphan.exists())
 
