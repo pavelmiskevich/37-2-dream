@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -628,6 +629,27 @@ class SensorParsingTest(unittest.TestCase):
         '"10/08/2026 03:17:56.857","3332.000000","3481.000000"\r\n'
         "Exiting, please wait...\r\nThe command completed successfully.\r\n"
     )
+
+    def test_windows_fallback_to_hottest_wmi_zone(self) -> None:
+        sensor = thermal.WindowsThermalZoneSensor()
+        with patch.object(thermal.shutil, "which", return_value="typeperf"), patch.object(
+            thermal, "_run", side_effect=[SensorError("counter"), SensorError("counter"), "3100\r\n3582\r\n"]
+        ) as run:
+            self.assertAlmostEqual(sensor.read(), 85.05)
+            self.assertIn("MSAcpi_ThermalZoneTemperature", run.call_args.args[0][-1])
+
+    def test_windows_missing_counter_and_unusable_wmi(self) -> None:
+        for output in ["", "0", "invalid", "6000"]:
+            with patch.object(thermal.shutil, "which", return_value=None), patch.object(thermal, "_run", return_value=output):
+                with self.assertRaisesRegex(SensorError, "WMI"):
+                    thermal.WindowsThermalZoneSensor().read()
+
+    def test_windows_sensor_timeout_is_explicit(self) -> None:
+        with patch.object(thermal.shutil, "which", return_value=None), patch.object(
+            subprocess, "run", side_effect=subprocess.TimeoutExpired("powershell", 20)
+        ):
+            with self.assertRaisesRegex(SensorError, "did not respond within 20 s"):
+                thermal.WindowsThermalZoneSensor().read()
 
     def test_typeperf(self) -> None:
         self.assertEqual(thermal.parse_typeperf(self.TYPEPERF), [3332.0, 3481.0])

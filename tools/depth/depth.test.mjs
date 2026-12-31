@@ -16,6 +16,7 @@ import {
   ThermalAbortError,
   ThermalWatchdog,
   acquireLock,
+  readWindowsTemperature,
   restWithThermalGuard,
   runProtected,
   waitUntilCool,
@@ -23,6 +24,27 @@ import {
 
 const asset = (id, extra = {}) => ({ id, kind: 'still', file: `stills/${id}.webp`, width: 1280, height: 720, tags: { motifs: [] }, ...extra });
 const text = `${JSON.stringify({ version: 1, assets: [asset('a'), asset('b')] }, null, 2)}\n`;
+
+test('prefers the counter and falls back to the hottest WMI zone on failure', async () => {
+  const run = (_file, args, _opts, done) => {
+    if (args.at(-1).includes('Get-Counter')) return done(new Error('missing'));
+    assert.match(args.at(-1), /MSAcpi_ThermalZoneTemperature/);
+    done(null, '3100\r\n3582\r\n');
+  };
+  assert.ok(Math.abs(await readWindowsTemperature(run) - 85.05) < 0.001);
+  assert.equal(await readWindowsTemperature((_file, args, _opts, done) => {
+    assert.match(args.at(-1), /Get-Counter/);
+    done(null, '42,5\n92,1');
+  }), 92.1);
+});
+
+test('refuses missing or invalid readings and explains timeouts', async () => {
+  const timeout = Object.assign(new Error(), { killed: true });
+  await assert.rejects(readWindowsTemperature((_f, _a, _o, done) => done(timeout)), /30 s.*WMI/);
+  await assert.rejects(readWindowsTemperature((_f, _a, _o, done) => done(null, '')), /no zones/);
+  await assert.rejects(readWindowsTemperature((_f, args, _o, done) =>
+    done(null, args.at(-1).includes('Get-Counter') ? '' : '0')), /implausible/);
+});
 
 test('model revision is pinned to an exact commit SHA', () => {
   assert.equal(MODEL_ID, 'onnx-community/depth-anything-v2-small');
