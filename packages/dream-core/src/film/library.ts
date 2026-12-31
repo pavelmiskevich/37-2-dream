@@ -56,6 +56,8 @@ export interface AssetTags {
 export interface AssetGeneration {
   /** Hugging Face model id, e.g. `Tongyi-MAI/Z-Image-Turbo`. */
   model: string;
+  /** Transformer weight identifier when a separate GGUF file was used. */
+  weights?: string;
   /** SPDX id of the model licence, e.g. `Apache-2.0`. */
   license: string;
   prompt: string;
@@ -73,6 +75,9 @@ export interface LibraryAsset {
   file: string;
   /** Greyscale depth map, path relative to the library root (#36). */
   depth?: string;
+  /** Model id and revision as recorded in the depth PNG. */
+  depthModel?: string;
+  depthLicense?: string;
   width: number;
   height: number;
   /** Clips only, seconds. */

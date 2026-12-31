@@ -6,6 +6,8 @@
       "kind": "still",
       "file": "stills/yard-night-vacuum-woman.webp",
       "depth": "depth/yard-night-vacuum-woman.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -31,6 +33,8 @@
       "kind": "still",
       "file": "stills/yard-dusk-empty-swing.webp",
       "depth": "depth/yard-dusk-empty-swing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -55,6 +59,8 @@
       "kind": "still",
       "file": "stills/yard-night-window-silhouette.webp",
       "depth": "depth/yard-night-window-silhouette.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -77,6 +83,8 @@
       "kind": "still",
       "file": "stills/yard-day-pigeons.webp",
       "depth": "depth/yard-day-pigeons.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -101,6 +109,8 @@
       "kind": "still",
       "file": "stills/stairwell-mailboxes.webp",
       "depth": "depth/stairwell-mailboxes.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -123,6 +133,8 @@
       "kind": "still",
       "file": "stills/stairwell-door-ajar.webp",
       "depth": "depth/stairwell-door-ajar.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -145,6 +157,8 @@
       "kind": "still",
       "file": "stills/stairs-down.webp",
       "depth": "depth/stairs-down.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -167,6 +181,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-ventilator.webp",
       "depth": "depth/hospital-corridor-ventilator.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -191,6 +207,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-endless.webp",
       "depth": "depth/thermometer-corridor-endless.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -207,6 +225,7 @@
         "license": "Apache-2.0",
         "prompt": "An endless narrow corridor with pale green painted walls; hundreds of old glass mercury thermometers hang in neat rows on both walls like a museum display, all showing 37.2; dim yellow ceiling lamps fade into darkness at the far end. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 2145213146,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -215,6 +234,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-giant.webp",
       "depth": "depth/thermometer-corridor-giant.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -231,6 +252,7 @@
         "license": "Apache-2.0",
         "prompt": "A long institutional corridor where a giant glass mercury thermometer, taller than a man, leans against the wall; far behind it a small figure in a bathrobe stands with its back to the camera under a flickering fluorescent tube. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 1880587936,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -239,6 +261,8 @@
       "kind": "still",
       "file": "stills/jam-jar-inside.webp",
       "depth": "depth/jam-jar-inside.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -261,6 +285,8 @@
       "kind": "still",
       "file": "stills/jam-jar-shelf.webp",
       "depth": "depth/jam-jar-shelf.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -275,6 +301,7 @@
         "license": "Apache-2.0",
         "prompt": "A dacha cellar shelf crowded with old glass jars of home-made jam sealed with paper and string; one jar in the middle is enormous, as tall as a door, its lid ajar, a wooden ladder leaning against it; grey dusk light from a small window. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 995171456,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -283,6 +310,8 @@
       "kind": "still",
       "file": "stills/bedroom-night-carpet.webp",
       "depth": "depth/bedroom-night-carpet.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -305,6 +334,8 @@
       "kind": "still",
       "file": "stills/bedroom-monitor.webp",
       "depth": "depth/bedroom-monitor.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -329,6 +360,8 @@
       "kind": "still",
       "file": "stills/kitchen-night-fridge.webp",
       "depth": "depth/kitchen-night-fridge.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -351,6 +384,8 @@
       "kind": "still",
       "file": "stills/kitchen-jam-table.webp",
       "depth": "depth/kitchen-jam-table.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -375,6 +410,8 @@
       "kind": "still",
       "file": "stills/elevator-cabin.webp",
       "depth": "depth/elevator-cabin.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -389,6 +426,7 @@
         "license": "Apache-2.0",
         "prompt": "Inside a cramped old Soviet elevator cabin with brown wood-grain panels scratched with graffiti, a panel of burnt round buttons, one weak bulb behind a cracked plastic cover, the folding door half open onto blackness. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 901829491,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -397,6 +435,8 @@
       "kind": "still",
       "file": "stills/elevator-doors-landing.webp",
       "depth": "depth/elevator-doors-landing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -411,6 +451,7 @@
         "license": "Apache-2.0",
         "prompt": "A dim apartment block landing at night, metal elevator doors with a small round window glowing yellow; through the window a figure is visible standing motionless inside the cabin. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 1992222267,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -419,6 +460,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-gurney.webp",
       "depth": "depth/hospital-corridor-gurney.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -443,6 +486,8 @@
       "kind": "still",
       "file": "stills/scare-stairwell-face.webp",
       "depth": "depth/scare-stairwell-face.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -457,6 +502,7 @@
         "license": "Apache-2.0",
         "prompt": "A pale human face suddenly very close to the camera in a dark stairwell, lit from below by a harsh flash, eyes wide and black, mouth slightly open, peeling green paint behind. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 1309471914,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -465,6 +511,8 @@
       "kind": "still",
       "file": "stills/scare-vacuum-woman-close.webp",
       "depth": "depth/scare-vacuum-woman-close.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -481,6 +529,7 @@
         "license": "Apache-2.0",
         "prompt": "A woman in a faded house dress standing right over the bed at night with an old Soviet vacuum cleaner hose raised, her face bent close to the camera, half lit by a harsh flash, eyes reflecting the light. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 252208132,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -489,6 +538,8 @@
       "kind": "still",
       "file": "stills/scare-hospital-figure.webp",
       "depth": "depth/scare-hospital-figure.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -503,6 +554,7 @@
         "license": "Apache-2.0",
         "prompt": "A tall figure in a white hospital gown suddenly filling the frame in a dark hospital corridor, its face a smear of shadow and grey skin caught by a camera flash, the corridor behind it receding into black. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 467776675,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -511,6 +563,8 @@
       "kind": "still",
       "file": "stills/scare-elevator-crowd.webp",
       "depth": "depth/scare-elevator-crowd.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -525,6 +579,7 @@
         "license": "Apache-2.0",
         "prompt": "Elevator doors open onto a cabin packed tightly with silent people in winter coats, all of them staring straight into the camera, faces grey in a harsh flash, no room to step in. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 277326740,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -533,6 +588,8 @@
       "kind": "still",
       "file": "stills/scare-jam-hand.webp",
       "depth": "depth/scare-jam-hand.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -547,6 +604,7 @@
         "license": "Apache-2.0",
         "prompt": "A pale face pressed against the inside of a huge glass jar of dark red jam, eyes open, red syrup in the hair, a hand flat on the glass, lit by a harsh camera flash in a dark kitchen. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 1977071676,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -555,6 +613,8 @@
       "kind": "still",
       "file": "stills/bedroom-day-waking.webp",
       "depth": "depth/bedroom-day-waking.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -571,6 +631,7 @@
         "license": "Apache-2.0",
         "prompt": "A small bedroom in a Soviet apartment on a grey day, a patterned carpet hanging on the wall above an unmade bed, a wooden stool by the bed with a glass thermometer and a glass of tea, pale daylight through net curtains, nobody in the room. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 369001,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -579,6 +640,8 @@
       "kind": "still",
       "file": "stills/stairwell-spider-web.webp",
       "depth": "depth/stairwell-spider-web.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -603,6 +666,8 @@
       "kind": "still",
       "file": "stills/bedroom-spider-ceiling.webp",
       "depth": "depth/bedroom-spider-ceiling.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -627,6 +692,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-snake.webp",
       "depth": "depth/hospital-corridor-snake.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -651,6 +718,8 @@
       "kind": "still",
       "file": "stills/kitchen-snake-sink.webp",
       "depth": "depth/kitchen-snake-sink.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -675,6 +744,8 @@
       "kind": "still",
       "file": "stills/yard-snake-swing.webp",
       "depth": "depth/yard-snake-swing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -700,6 +771,8 @@
       "kind": "still",
       "file": "stills/scare-spider-lunge.webp",
       "depth": "depth/scare-spider-lunge.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -724,6 +797,8 @@
       "kind": "still",
       "file": "stills/scare-snake-bed.webp",
       "depth": "depth/scare-snake-bed.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -748,6 +823,8 @@
       "kind": "still",
       "file": "stills/bedroom-giant-spheres.webp",
       "depth": "depth/bedroom-giant-spheres.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -772,6 +849,8 @@
       "kind": "still",
       "file": "stills/yard-giant-cubes.webp",
       "depth": "depth/yard-giant-cubes.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -788,6 +867,7 @@
         "license": "Apache-2.0",
         "prompt": "Three gigantic plain grey concrete cubes, each as tall as a three-storey building, standing in the middle of an empty Soviet courtyard at dusk, one cube tilted and balanced on its edge, a tiny man far below them in the foreground looking up, grey panel apartment blocks around. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 150112,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -796,6 +876,8 @@
       "kind": "still",
       "file": "stills/stairwell-giant-ball.webp",
       "depth": "depth/stairwell-giant-ball.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -812,6 +894,7 @@
         "license": "Apache-2.0",
         "prompt": "A narrow Soviet apartment stairwell completely blocked by one gigantic smooth white ball wedged between the walls and the steps, far too big for the space, peeling paint, a dim bulb, nobody there. Realistic 35mm film photograph, heavy film grain, muted desaturated colors, faces hidden in shadow, Russia in the 1990s, Soviet-era interiors and courtyards, the logic of a dream, quiet, uneasy and unsettling atmosphere.",
         "seed": 150103,
+        "weights": "unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf",
         "source": "local-laptop"
       }
     },
@@ -820,6 +903,8 @@
       "kind": "still",
       "file": "stills/yard-day-laundry.webp",
       "depth": "depth/yard-day-laundry.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -842,6 +927,8 @@
       "kind": "still",
       "file": "stills/bedroom-dawn-pills.webp",
       "depth": "depth/bedroom-dawn-pills.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -866,6 +953,8 @@
       "kind": "still",
       "file": "stills/stairs-up-endless.webp",
       "depth": "depth/stairs-up-endless.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -888,6 +977,8 @@
       "kind": "still",
       "file": "stills/kitchen-day-empty.webp",
       "depth": "depth/kitchen-day-empty.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -910,6 +1001,8 @@
       "kind": "still",
       "file": "stills/stairwell-day-sunlight.webp",
       "depth": "depth/stairwell-day-sunlight.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -932,6 +1025,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-day-window.webp",
       "depth": "depth/hospital-corridor-day-window.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -954,6 +1049,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-day.webp",
       "depth": "depth/thermometer-corridor-day.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -978,6 +1075,8 @@
       "kind": "still",
       "file": "stills/jam-jar-windowsill.webp",
       "depth": "depth/jam-jar-windowsill.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1000,6 +1099,8 @@
       "kind": "still",
       "file": "stills/hospital-ward-ventilator.webp",
       "depth": "depth/hospital-ward-ventilator.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1025,6 +1126,8 @@
       "kind": "still",
       "file": "stills/elevator-buttons-37.webp",
       "depth": "depth/elevator-buttons-37.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1047,6 +1150,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-mercury.webp",
       "depth": "depth/thermometer-corridor-mercury.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1071,6 +1176,8 @@
       "kind": "still",
       "file": "stills/jam-jar-spoon-viscous.webp",
       "depth": "depth/jam-jar-spoon-viscous.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1093,6 +1200,8 @@
       "kind": "still",
       "file": "stills/kitchen-vacuum-woman.webp",
       "depth": "depth/kitchen-vacuum-woman.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1117,6 +1226,8 @@
       "kind": "still",
       "file": "stills/stairwell-window-night.webp",
       "depth": "depth/stairwell-window-night.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1139,6 +1250,8 @@
       "kind": "still",
       "file": "stills/yard-dusk-swing-hanging.webp",
       "depth": "depth/yard-dusk-swing-hanging.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1163,6 +1276,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-day-chairs.webp",
       "depth": "depth/hospital-corridor-day-chairs.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1185,6 +1300,8 @@
       "kind": "still",
       "file": "stills/yard-dusk-will-papers.webp",
       "depth": "depth/yard-dusk-will-papers.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1209,6 +1326,8 @@
       "kind": "still",
       "file": "stills/yard-night-pigeons-window.webp",
       "depth": "depth/yard-night-pigeons-window.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1233,6 +1352,8 @@
       "kind": "still",
       "file": "stills/stairwell-vacuum-sound.webp",
       "depth": "depth/stairwell-vacuum-sound.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1257,6 +1378,8 @@
       "kind": "still",
       "file": "stills/stairs-thermometers.webp",
       "depth": "depth/stairs-thermometers.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1281,6 +1404,8 @@
       "kind": "still",
       "file": "stills/stairs-pigeons-dusk.webp",
       "depth": "depth/stairs-pigeons-dusk.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1305,6 +1430,8 @@
       "kind": "still",
       "file": "stills/hospital-will-papers.webp",
       "depth": "depth/hospital-will-papers.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1329,6 +1456,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-nurse.webp",
       "depth": "depth/thermometer-corridor-nurse.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1353,6 +1482,8 @@
       "kind": "still",
       "file": "stills/bedroom-ventilator-snore.webp",
       "depth": "depth/bedroom-ventilator-snore.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1377,6 +1508,8 @@
       "kind": "still",
       "file": "stills/kitchen-microwave-monitor.webp",
       "depth": "depth/kitchen-microwave-monitor.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1401,6 +1534,8 @@
       "kind": "still",
       "file": "stills/elevator-day-open.webp",
       "depth": "depth/elevator-day-open.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1423,6 +1558,8 @@
       "kind": "still",
       "file": "stills/stairs-day-stripes.webp",
       "depth": "depth/stairs-day-stripes.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1445,6 +1582,8 @@
       "kind": "still",
       "file": "stills/yard-day-snow.webp",
       "depth": "depth/yard-day-snow.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1469,6 +1608,8 @@
       "kind": "still",
       "file": "stills/kitchen-dusk-window.webp",
       "depth": "depth/kitchen-dusk-window.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1491,6 +1632,8 @@
       "kind": "still",
       "file": "stills/elevator-mirror-37.webp",
       "depth": "depth/elevator-mirror-37.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1513,6 +1656,8 @@
       "kind": "still",
       "file": "stills/elevator-shaft-open.webp",
       "depth": "depth/elevator-shaft-open.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1535,6 +1680,8 @@
       "kind": "still",
       "file": "stills/stairs-coats-railing.webp",
       "depth": "depth/stairs-coats-railing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1557,6 +1704,8 @@
       "kind": "still",
       "file": "stills/stairs-down-37.webp",
       "depth": "depth/stairs-down-37.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1579,6 +1728,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-doors.webp",
       "depth": "depth/thermometer-corridor-doors.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1603,6 +1754,8 @@
       "kind": "still",
       "file": "stills/jam-jar-kitchen-flood.webp",
       "depth": "depth/jam-jar-kitchen-flood.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1625,6 +1778,8 @@
       "kind": "still",
       "file": "stills/jam-jar-room-inside.webp",
       "depth": "depth/jam-jar-room-inside.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1647,6 +1802,8 @@
       "kind": "still",
       "file": "stills/kitchen-fridge-thermometers.webp",
       "depth": "depth/kitchen-fridge-thermometers.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1671,6 +1828,8 @@
       "kind": "still",
       "file": "stills/scare-stairs-coat.webp",
       "depth": "depth/scare-stairs-coat.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1693,6 +1852,8 @@
       "kind": "still",
       "file": "stills/scare-kitchen-window-face.webp",
       "depth": "depth/scare-kitchen-window-face.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1715,6 +1876,8 @@
       "kind": "still",
       "file": "stills/scare-thermometer-nurse.webp",
       "depth": "depth/scare-thermometer-nurse.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1739,6 +1902,8 @@
       "kind": "still",
       "file": "stills/scare-yard-swing-figure.webp",
       "depth": "depth/scare-yard-swing-figure.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1763,6 +1928,8 @@
       "kind": "still",
       "file": "stills/fall-stairwell-well-down.webp",
       "depth": "depth/fall-stairwell-well-down.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1787,6 +1954,8 @@
       "kind": "still",
       "file": "stills/fall-roof-edge-yard.webp",
       "depth": "depth/fall-roof-edge-yard.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1811,6 +1980,8 @@
       "kind": "still",
       "file": "stills/fall-elevator-no-floor.webp",
       "depth": "depth/fall-elevator-no-floor.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1835,6 +2006,8 @@
       "kind": "still",
       "file": "stills/kitchen-window-jam-curtain.webp",
       "depth": "depth/kitchen-window-jam-curtain.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1857,6 +2030,8 @@
       "kind": "still",
       "file": "stills/fall-balcony-no-railing.webp",
       "depth": "depth/fall-balcony-no-railing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -1881,6 +2056,8 @@
       "kind": "still",
       "file": "stills/fall-jam-jar-rim.webp",
       "depth": "depth/fall-jam-jar-rim.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2088,6 +2265,8 @@
       "kind": "still",
       "file": "stills/fall-yard-window-straight-down.webp",
       "depth": "depth/fall-yard-window-straight-down.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2112,6 +2291,8 @@
       "kind": "still",
       "file": "stills/fall-elevator-roof-shaft.webp",
       "depth": "depth/fall-elevator-roof-shaft.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2136,6 +2317,8 @@
       "kind": "still",
       "file": "stills/fall-courtyard-canyon-dusk.webp",
       "depth": "depth/fall-courtyard-canyon-dusk.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2160,6 +2343,8 @@
       "kind": "still",
       "file": "stills/fall-stairwell-well-spiral.webp",
       "depth": "depth/fall-stairwell-well-spiral.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2184,6 +2369,8 @@
       "kind": "still",
       "file": "stills/fall-courtyard-roof-night.webp",
       "depth": "depth/fall-courtyard-roof-night.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2208,6 +2395,8 @@
       "kind": "still",
       "file": "stills/bedroom-night-tv-static.webp",
       "depth": "depth/bedroom-night-tv-static.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2230,6 +2419,8 @@
       "kind": "still",
       "file": "stills/bedroom-night-wardrobe-ajar.webp",
       "depth": "depth/bedroom-night-wardrobe-ajar.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2252,6 +2443,8 @@
       "kind": "still",
       "file": "stills/elevator-doors-snow-yard.webp",
       "depth": "depth/elevator-doors-snow-yard.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2274,6 +2467,8 @@
       "kind": "still",
       "file": "stills/elevator-indicator-37.webp",
       "depth": "depth/elevator-indicator-37.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2296,6 +2491,8 @@
       "kind": "still",
       "file": "stills/fall-bed-over-drop.webp",
       "depth": "depth/fall-bed-over-drop.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2320,6 +2517,8 @@
       "kind": "still",
       "file": "stills/fall-bed-over-drop-2.webp",
       "depth": "depth/fall-bed-over-drop-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2344,6 +2543,8 @@
       "kind": "still",
       "file": "stills/fall-hospital-corridor-edge.webp",
       "depth": "depth/fall-hospital-corridor-edge.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2368,6 +2569,8 @@
       "kind": "still",
       "file": "stills/fall-stairs-missing-flight.webp",
       "depth": "depth/fall-stairs-missing-flight.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2392,6 +2595,8 @@
       "kind": "still",
       "file": "stills/hospital-corridor-day-plants.webp",
       "depth": "depth/hospital-corridor-day-plants.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2414,6 +2619,8 @@
       "kind": "still",
       "file": "stills/hospital-gurney-sheet.webp",
       "depth": "depth/hospital-gurney-sheet.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2436,6 +2643,8 @@
       "kind": "still",
       "file": "stills/hospital-nurse-station-night.webp",
       "depth": "depth/hospital-nurse-station-night.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2460,6 +2669,8 @@
       "kind": "still",
       "file": "stills/jam-jar-pantry-rooms.webp",
       "depth": "depth/jam-jar-pantry-rooms.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2482,6 +2693,8 @@
       "kind": "still",
       "file": "stills/jam-jar-swing-inside.webp",
       "depth": "depth/jam-jar-swing-inside.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2506,6 +2719,8 @@
       "kind": "still",
       "file": "stills/jam-jar-wasp-giant.webp",
       "depth": "depth/jam-jar-wasp-giant.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2530,6 +2745,8 @@
       "kind": "still",
       "file": "stills/kitchen-day-tea-glass.webp",
       "depth": "depth/kitchen-day-tea-glass.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2552,6 +2769,8 @@
       "kind": "still",
       "file": "stills/kitchen-dusk-table-set.webp",
       "depth": "depth/kitchen-dusk-table-set.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2574,6 +2793,8 @@
       "kind": "still",
       "file": "stills/kitchen-night-gas-stove.webp",
       "depth": "depth/kitchen-night-gas-stove.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2596,6 +2817,8 @@
       "kind": "still",
       "file": "stills/scare-bedroom-wardrobe-face.webp",
       "depth": "depth/scare-bedroom-wardrobe-face.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2618,6 +2841,8 @@
       "kind": "still",
       "file": "stills/scare-elevator-door-figure.webp",
       "depth": "depth/scare-elevator-door-figure.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2640,6 +2865,8 @@
       "kind": "still",
       "file": "stills/scare-fall-ground-rushing.webp",
       "depth": "depth/scare-fall-ground-rushing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2664,6 +2891,8 @@
       "kind": "still",
       "file": "stills/scare-stairs-hands-railing.webp",
       "depth": "depth/scare-stairs-hands-railing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2686,6 +2915,8 @@
       "kind": "still",
       "file": "stills/stairs-day-cat-window.webp",
       "depth": "depth/stairs-day-cat-window.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2708,6 +2939,8 @@
       "kind": "still",
       "file": "stills/stairs-water-flowing.webp",
       "depth": "depth/stairs-water-flowing.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2730,6 +2963,8 @@
       "kind": "still",
       "file": "stills/stairwell-night-padded-doors.webp",
       "depth": "depth/stairwell-night-padded-doors.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2752,6 +2987,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-bath.webp",
       "depth": "depth/thermometer-corridor-bath.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2776,6 +3013,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-snow.webp",
       "depth": "depth/thermometer-corridor-snow.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2800,6 +3039,8 @@
       "kind": "still",
       "file": "stills/yard-day-dandelions.webp",
       "depth": "depth/yard-day-dandelions.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2822,6 +3063,8 @@
       "kind": "still",
       "file": "stills/yard-day-garages-fog.webp",
       "depth": "depth/yard-day-garages-fog.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2844,6 +3087,8 @@
       "kind": "still",
       "file": "stills/yard-dusk-carpet-beating.webp",
       "depth": "depth/yard-dusk-carpet-beating.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2866,6 +3111,8 @@
       "kind": "still",
       "file": "stills/yard-night-snow-footprints.webp",
       "depth": "depth/yard-night-snow-footprints.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2890,6 +3137,8 @@
       "kind": "still",
       "file": "stills/stairwell-chalk-thermometers.webp",
       "depth": "depth/stairwell-chalk-thermometers.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2914,6 +3163,8 @@
       "kind": "still",
       "file": "stills/stairwell-chalk-thermometers-2.webp",
       "depth": "depth/stairwell-chalk-thermometers-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2938,6 +3189,8 @@
       "kind": "still",
       "file": "stills/bedroom-chalk-wall-thermometer.webp",
       "depth": "depth/bedroom-chalk-wall-thermometer.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2962,6 +3215,8 @@
       "kind": "still",
       "file": "stills/bedroom-chalk-wall-thermometer-2.webp",
       "depth": "depth/bedroom-chalk-wall-thermometer-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -2986,6 +3241,8 @@
       "kind": "still",
       "file": "stills/bedroom-chalk-wall-thermometer-3.webp",
       "depth": "depth/bedroom-chalk-wall-thermometer-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3010,6 +3267,8 @@
       "kind": "still",
       "file": "stills/elevator-chalk-walls-buttons.webp",
       "depth": "depth/elevator-chalk-walls-buttons.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3032,6 +3291,8 @@
       "kind": "still",
       "file": "stills/elevator-chalk-walls-buttons-2.webp",
       "depth": "depth/elevator-chalk-walls-buttons-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3054,6 +3315,8 @@
       "kind": "still",
       "file": "stills/elevator-chalk-walls-buttons-3.webp",
       "depth": "depth/elevator-chalk-walls-buttons-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3076,6 +3339,8 @@
       "kind": "still",
       "file": "stills/hospital-chalk-floor-ventilator.webp",
       "depth": "depth/hospital-chalk-floor-ventilator.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3101,6 +3366,8 @@
       "kind": "still",
       "file": "stills/hospital-chalk-floor-ventilator-2.webp",
       "depth": "depth/hospital-chalk-floor-ventilator-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3126,6 +3393,8 @@
       "kind": "still",
       "file": "stills/hospital-chalk-floor-ventilator-3.webp",
       "depth": "depth/hospital-chalk-floor-ventilator-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3151,6 +3420,8 @@
       "kind": "still",
       "file": "stills/kitchen-chalk-jam-jars.webp",
       "depth": "depth/kitchen-chalk-jam-jars.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3173,6 +3444,8 @@
       "kind": "still",
       "file": "stills/kitchen-chalk-jam-jars-2.webp",
       "depth": "depth/kitchen-chalk-jam-jars-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3195,6 +3468,8 @@
       "kind": "still",
       "file": "stills/kitchen-chalk-jam-jars-3.webp",
       "depth": "depth/kitchen-chalk-jam-jars-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3217,6 +3492,8 @@
       "kind": "still",
       "file": "stills/stairs-chalk-vacuum-woman.webp",
       "depth": "depth/stairs-chalk-vacuum-woman.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3241,6 +3518,8 @@
       "kind": "still",
       "file": "stills/stairs-chalk-vacuum-woman-2.webp",
       "depth": "depth/stairs-chalk-vacuum-woman-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3265,6 +3544,8 @@
       "kind": "still",
       "file": "stills/stairs-chalk-vacuum-woman-3.webp",
       "depth": "depth/stairs-chalk-vacuum-woman-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3289,6 +3570,8 @@
       "kind": "still",
       "file": "stills/stairwell-chalk-door-figure.webp",
       "depth": "depth/stairwell-chalk-door-figure.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3311,6 +3594,8 @@
       "kind": "still",
       "file": "stills/stairwell-chalk-door-figure-2.webp",
       "depth": "depth/stairwell-chalk-door-figure-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3333,6 +3618,8 @@
       "kind": "still",
       "file": "stills/stairwell-chalk-door-figure-3.webp",
       "depth": "depth/stairwell-chalk-door-figure-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3355,6 +3642,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-chalk-hopscotch.webp",
       "depth": "depth/thermometer-corridor-chalk-hopscotch.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3379,6 +3668,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-chalk-hopscotch-2.webp",
       "depth": "depth/thermometer-corridor-chalk-hopscotch-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3403,6 +3694,8 @@
       "kind": "still",
       "file": "stills/thermometer-corridor-chalk-hopscotch-3.webp",
       "depth": "depth/thermometer-corridor-chalk-hopscotch-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3427,6 +3720,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-hopscotch-fever.webp",
       "depth": "depth/yard-chalk-hopscotch-fever.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3451,6 +3746,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-hopscotch-fever-2.webp",
       "depth": "depth/yard-chalk-hopscotch-fever-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3475,6 +3772,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-hopscotch-fever-3.webp",
       "depth": "depth/yard-chalk-hopscotch-fever-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3499,6 +3798,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-outline-night.webp",
       "depth": "depth/yard-chalk-outline-night.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3521,6 +3822,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-outline-night-2.webp",
       "depth": "depth/yard-chalk-outline-night-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3543,6 +3846,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-outline-night-3.webp",
       "depth": "depth/yard-chalk-outline-night-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3565,6 +3870,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-swing-asphalt.webp",
       "depth": "depth/yard-chalk-swing-asphalt.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3590,6 +3897,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-swing-asphalt-2.webp",
       "depth": "depth/yard-chalk-swing-asphalt-2.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {
@@ -3615,6 +3924,8 @@
       "kind": "still",
       "file": "stills/yard-chalk-swing-asphalt-3.webp",
       "depth": "depth/yard-chalk-swing-asphalt-3.png",
+      "depthModel": "onnx-community/depth-anything-v2-small@main",
+      "depthLicense": "Apache-2.0",
       "width": 1280,
       "height": 720,
       "tags": {

@@ -42,6 +42,8 @@ describe('depth maps of the library', () => {
   it.each(stills.map((asset) => [asset.id, asset] as const))('%s has a half-size greyscale depth map', (_id, asset) => {
     expect(asset.depth, 'no depth in the manifest: run tools/depth').toBeDefined();
     const name = asset.file.split('/').pop()!.replace(/\.[^.]+$/, '');
+    expect(asset.depthModel).toMatch(/^onnx-community\/depth-anything-v2-small@.+$/);
+    expect(asset.depthLicense).toBe('Apache-2.0');
     expect(asset.depth).toBe(`depth/${name}.png`);
     const url = files[asset.depth!];
     expect(url, `${asset.depth} is not in the repository`).toBeDefined();

@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { MODEL_ID, MODEL_REVISION, parseCli } from './depth.mjs';
+import { MODEL_ID, MODEL_REVISION, hasValidDepth, parseCli } from './depth.mjs';
 import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
 import { encodeGreyPng, readPngHeader } from './png.mjs';
 import {
@@ -33,6 +33,24 @@ test('depth maps are half the frame and live in depth/', () => {
   assert.deepEqual(depthSize({ width: 1280, height: 720 }), { width: 640, height: 360 });
   assert.deepEqual(depthSize({ width: 1281, height: 721 }), { width: 641, height: 361 });
   assert.equal(depthPath({ file: 'stills/yard-night.webp' }), 'depth/yard-night.png');
+});
+
+test('depth provenance is updated in place, including a change of revision', () => {
+  const set = (input, revision) => setDepthInText(input, 'stills/a.webp', 'depth/a.png', {
+    depthModel: `${MODEL_ID}@${revision}`, depthLicense: 'Apache-2.0',
+  });
+  const updated = set(set(text, 'main'), MODEL_REVISION);
+  assert.equal(updated, set(text, MODEL_REVISION));
+  assert.equal(JSON.parse(updated).assets[0].depthModel, `${MODEL_ID}@${MODEL_REVISION}`);
+});
+
+test('every tracked depth map matches its source, model, revision and license', () => {
+  const root = fileURLToPath(new URL('../../apps/web/public/library/', import.meta.url));
+  const manifest = JSON.parse(readFileSync(path.join(root, 'library.json'), 'utf8'));
+  for (const frame of manifest.assets.filter((item) => item.kind === 'still')) {
+    assert.ok(hasValidDepth(root, frame), frame.id);
+    assert.equal(hasValidDepth(root, { ...frame, depthModel: MODEL_ID + '@wrong' }), false);
+  }
 });
 
 test('setDepthInText adds one line and nothing else', () => {

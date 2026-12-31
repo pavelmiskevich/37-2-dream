@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
-import { encodeGreyPng, readPngHeader } from './png.mjs';
+import { encodeGreyPng, readPngHeader, readPngText } from './png.mjs';
 import {
   DEFAULT_LOCK,
   EXIT_REFUSED,
@@ -84,11 +84,15 @@ export function parseCli(argv = process.argv.slice(2)) {
 }
 
 /** A depth map that is already there and has the right shape. */
-function hasValidDepth(library, asset) {
+export function hasValidDepth(library, asset) {
   if (!asset.depth) return false;
   const file = path.join(library, asset.depth);
   if (!existsSync(file)) return false;
-  const header = readPngHeader(readFileSync(file));
+  const bytes = readFileSync(file);
+  const header = readPngHeader(bytes);
+  const text = readPngText(bytes);
+  if (!asset.depthModel?.startsWith(`${MODEL_ID}@`) || asset.depthLicense !== MODEL_LICENSE ||
+      text.Model !== asset.depthModel || text.License !== asset.depthLicense || text.Source !== asset.file) return false;
   const size = depthSize(asset);
   return header !== null && header.width === size.width && header.height === size.height;
 }
@@ -193,7 +197,10 @@ async function main() {
         }),
       );
       // Re-read: the manifest may have changed while the model was running.
-      writeAtomic(manifestPath, setDepthInText(readFileSync(manifestPath, 'utf8'), asset.file, relative));
+      writeAtomic(manifestPath, setDepthInText(readFileSync(manifestPath, 'utf8'), asset.file, relative, {
+        depthModel: `${MODEL_ID}@${options.revision}`,
+        depthLicense: MODEL_LICENSE,
+      }));
 
       if (Number.isFinite(framePeak)) peak = Math.max(peak, framePeak);
       const seconds = (performance.now() - frameStarted) / 1000;
