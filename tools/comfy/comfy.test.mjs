@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
+import { ComfyClient, ComfyError, OrderDeadlineError, entryState, outputFiles } from './api.mjs';
 import { importResults } from './comfy.mjs';
 import { clipJobs, defaultStillSeed, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, stillSeed, variantId, withVariants } from './jobs.mjs';
 import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
@@ -211,6 +211,23 @@ describe('server answers', () => {
     assert.equal(calls[0].url, 'http://pc:8000/prompt');
     assert.deepEqual(JSON.parse(calls[0].body), { prompt: { 1: {} }, client_id: 'me' });
     await assert.rejects(client.submit({}, 'me'), /UNETLoader\): Value not in list unet_name/);
+  });
+
+  it('limits even the pending download body to the remaining order time', async () => {
+    const client = new ComfyClient('http://pc', {
+      deadline: Date.now() + 100,
+      fetch: async (_url, { signal }) => ({
+        ok: true,
+        arrayBuffer: () => new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 2000);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          }, { once: true });
+        }),
+      }),
+    });
+    await assert.rejects(client.view({ filename: 'clip.mp4' }), OrderDeadlineError);
   });
 
   it('says plainly when the PC does not answer', async () => {

@@ -163,10 +163,38 @@ describe('run: a whole order through a stand-in ComfyUI', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('stops between submissions and resumes from the confirmed prompt', async (t) => {
+    const path = order({ name: 'limit', stills: ['yard-day-dandelions', 'kitchen-day-tea-glass'] });
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now + fake.prompts.size * 60_000);
+    assert.equal(await run(path, '--max-minutes', '1'), EXIT.again);
+    clock.mock.restore();
+    assert.equal(fake.prompts.size, 1);
+    assert.deepEqual(queued().map((j) => [j.promptId, j.state]), [['p1', 'queued']]);
+    assert.equal(await run(path), EXIT.done);
+    assert.equal(fake.prompts.size, 2);
+    assert.deepEqual(queued().map((j) => [j.promptId, j.attempt]), [['p1', 1], ['p2', 1]]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('saves a fetched still before the deadline stops the next stage', async (t) => {
+    const path = order({ name: 'stages', stills: ['yard-day-dandelions'], clips: ['clip-yard-snow-falling'] });
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now + fake.views.length * 60_000);
+    assert.equal(await run(path, '--max-minutes', '1'), EXIT.again);
+    clock.mock.restore();
+    assert.equal(queued()[0].state, 'fetched');
+    assert.equal(fake.events.length, 1);
+    assert.equal(await run(path), EXIT.done);
+    assert.equal(fake.views.length, 2);
+    assert.equal(fake.prompts.size, 2);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('hands back while the PC is still busy, and goes on when run again', async () => {
     const path = order({ name: 'slow', stills: ['yard-day-dandelions'], clips: ['clip-yard-snow-falling'] });
     fake.hold = true;
-    assert.equal(await run(path, '--max-minutes', '0.001'), EXIT.again);
+    assert.equal(await run(path, '--max-minutes', '0.1'), EXIT.again);
     assert.match(readFileSync(join(dir, 'out', 'report.md'), 'utf8'), /ещё на компьютере/);
     // The clips wait for the stills.
     assert.deepEqual(fake.events, ['queue yard-day-dandelions_1320104']);
