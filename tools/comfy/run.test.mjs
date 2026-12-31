@@ -141,6 +141,24 @@ describe('run: a whole order through a stand-in ComfyUI', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('queues overlapping variants and repeated targets once, including on retry', async () => {
+    const clip = 'clip-fall-roof-plunge';
+    const path = order({
+      name: 'overlap',
+      clips: [clip + '@391011', clip + '@391021', clip + '@391011'],
+      variants: { clips: 2 },
+    });
+    const attempts = () => queued().map(({ seed, promptId, attempt }) => [seed, promptId, attempt]);
+    fake.fail.set(clip + '_391021', 1);
+    assert.equal(await run(path), EXIT.again);
+    assert.deepEqual(attempts(), [[391011, 'p1', 1], [391021, 'p2', 1], [391031, 'p3', 1]]);
+    assert.equal(await run(path), EXIT.done);
+    assert.equal(await run(path), EXIT.done);
+    assert.deepEqual(attempts(), [[391011, 'p1', 1], [391031, 'p3', 1], [391021, 'p4', 2]]);
+    assert.equal(fake.prompts.size, 4);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('gives a failed job one more try on the next run, then gives up', async () => {
     const path = order({ name: 'retry', stills: ['yard-day-dandelions', 'kitchen-day-tea-glass'] });
     fake.fail.set('yard-day-dandelions_1320104', 1);

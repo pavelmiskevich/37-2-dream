@@ -99,7 +99,15 @@ export function clipJobs(catalog, targets, libraryIds) {
 
 /** Every job once per variant seed. */
 export function withVariants(jobs, variants) {
-  return jobs.flatMap((job) => seedsFrom(job.seed, variants, SEED_STEP[job.kind]).map((seed) => ({ ...job, seed })));
+  const unique = new Map();
+  for (const job of jobs) {
+    for (const seed of seedsFrom(job.seed, variants, SEED_STEP[job.kind])) {
+      const variant = { ...job, seed };
+      const key = `${job.kind}:${resultName(variant)}`;
+      if (!unique.has(key)) unique.set(key, variant);
+    }
+  }
+  return [...unique.values()];
 }
 
 /** Base name of a result: `<id>_<seed>`, as in ComfyUI's `output/dream/`. */
