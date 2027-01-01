@@ -51,9 +51,13 @@ export function setDepthInText(text, file, depth, provenance) {
     .map(([key, value]) => `${indent}"${key}": ${JSON.stringify(value)},${newline}`)
     .join('');
   // An existing depth line right after the file line is replaced.
-  const existing = /^[ \t]*"depth":[ \t]*"(?:[^"\\]|\\.)*",[ \t]*\r?\n/.exec(text.slice(after));
-  let rest = text.slice(after + (existing ? existing[0].length : 0));
-  if (provenance) rest = rest.replace(/^(?:[ \t]*"depth(?:Model|License)": "[^"\r\n]*",\r?\n){1,2}/, '');
+  const fieldLine = /^[ \t]*"(depth|depthModel|depthLicense)"[ \t]*:[ \t]*"(?:[^"\\]|\\.)*"[ \t]*,[ \t]*\r?\n/;
+  let rest = text.slice(after);
+  for (;;) {
+    const field = fieldLine.exec(rest);
+    if (!field || !Object.hasOwn(fields, field[1])) break;
+    rest = rest.slice(field[0].length);
+  }
   const result = text.slice(0, after) + depthLine + rest;
 
   // The edit must be exactly "this asset got this depth".

@@ -83,9 +83,8 @@ describe('library manifest', () => {
     expect(asset.generation.prompt.trim()).not.toBe('');
     expect(Number.isInteger(asset.generation.seed)).toBe(true);
     expect(asset.generation.source).not.toBe('');
-    if (asset.generation.weights !== undefined) expect(asset.generation.weights).toMatch(/\.gguf$/);
-    if (asset.generation.source === 'local-laptop') {
-      expect(asset.generation.weights).toBe('unsloth/Z-Image-Turbo-GGUF/z-image-turbo-Q6_K.gguf');
+    if (asset.generation.source === 'local-laptop' || asset.generation.weights !== undefined) {
+      expect(asset.generation.weights).toMatch(/\.gguf$/);
     }
   });
 

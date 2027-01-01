@@ -47,8 +47,10 @@ export function encodeGreyPng(pixels, width, height, text = {}) {
 }
 
 /** Read uncompressed Latin-1 PNG metadata without decoding the pixels. */
-export function readPngText(buffer) {
+export function readPngText(bytes) {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const text = Object.create(null);
+  if (!buffer.subarray(0, SIGNATURE.length).equals(SIGNATURE)) return text;
   for (let i = 8; i + 12 <= buffer.length;) {
     const size = buffer.readUInt32BE(i);
     if (i + size + 12 > buffer.length) break;
