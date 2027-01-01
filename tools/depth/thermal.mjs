@@ -33,6 +33,13 @@ export class LockHeldError extends Error {
   }
 }
 
+export class SensorUnavailableError extends Error {
+  constructor() {
+    super('The temperature sensor is not available; refusing to run the model (see --no-thermal-guard)');
+    this.name = 'SensorUnavailableError';
+  }
+}
+
 export class ThermalAbortError extends Error {
   constructor(message) {
     super(message);
@@ -252,9 +259,9 @@ export function readTemperature() {
   return readWindowsTemperature();
 }
 
-export async function readWindowsTemperature(run = execFile) {
+export async function readWindowsTemperature(run = execFile, warn = console.warn) {
   const errors = [];
-  for (const [source, command, timeout] of [['Get-Counter', COUNTER, 30_000], ['WMI', WMI, 5000]]) {
+  for (const [source, command, timeout] of [['Get-Counter', COUNTER, 30_000], ['WMI', WMI, 20_000]]) {
     const { error, stdout } = await new Promise((resolve) => {
       run('powershell', ['-NoProfile', '-NonInteractive', '-Command', command],
         { timeout, windowsHide: true }, (error, stdout) => resolve({ error, stdout }));
@@ -268,15 +275,15 @@ export async function readWindowsTemperature(run = execFile) {
       errors.push(`${source} returned no zones`);
       continue;
     }
-    const values = lines.map((line) => Number(line.trim().replace(',', '.')));
-    const hottest = Math.max(...values);
-    const celsius = command === WMI ? hottest / 10 - 273.15 : hottest;
-    if (!Number.isFinite(celsius) || celsius < PLAUSIBLE_MIN_C || celsius > PLAUSIBLE_MAX_C) {
-      throw new ThermalAbortError(`${source}: implausible temperature`);
-    }
-    return celsius;
+    const values = lines
+      .map((line) => Number(line.trim().replace(',', '.')))
+      .map((value) => command === WMI ? value / 10 - 273.15 : value)
+      .filter((value) => value >= PLAUSIBLE_MIN_C && value <= PLAUSIBLE_MAX_C);
+    if (values.length) return Math.max(...values);
+    errors.push(`${source} returned no plausible temperature`);
   }
-  throw new ThermalAbortError(`Check Windows thermal counters and WMI access. ${errors.join('; ')}`);
+  warn(`Check Windows thermal counters and WMI access. ${errors.join('; ')}`);
+  return null;
 }
 
 function defaultHardKill(reason) {
@@ -303,7 +310,7 @@ export async function waitUntilCool({
   log = console.log,
 }) {
   let temperature = await read();
-  if (temperature === null) throw new Error('The temperature sensor is not available; refusing to run the model (see --no-thermal-guard)');
+  if (temperature === null) throw new SensorUnavailableError();
   if (temperature >= abortAt) {
     throw new ThermalAbortError(`${temperature.toFixed(1)} °C >= ${abortAt.toFixed(1)} °C (before work)`);
   }

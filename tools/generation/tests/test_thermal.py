@@ -638,6 +638,19 @@ class SensorParsingTest(unittest.TestCase):
             self.assertAlmostEqual(sensor.read(), 85.05)
             self.assertIn("MSAcpi_ThermalZoneTemperature", run.call_args.args[0][-1])
 
+    def test_windows_discards_bad_zones_before_trying_wmi(self) -> None:
+        invalid = self.TYPEPERF.replace("3332.000000", "0").replace("3481.000000", "9999")
+        with patch.object(thermal.shutil, "which", return_value="typeperf"), patch.object(
+            thermal, "_run", side_effect=[invalid, invalid, "warning\n0\n3582\n9999"]
+        ):
+            self.assertAlmostEqual(thermal.WindowsThermalZoneSensor().read(), 85.05)
+        mixed = self.TYPEPERF.replace("3332.000000", "9999")
+        with patch.object(thermal.shutil, "which", return_value="typeperf"), patch.object(
+            thermal, "_run", return_value=mixed
+        ) as run:
+            self.assertAlmostEqual(thermal.WindowsThermalZoneSensor().read(), 74.95)
+            run.assert_called_once()
+
     def test_windows_missing_counter_and_unusable_wmi(self) -> None:
         for output in ["", "0", "invalid", "6000"]:
             with patch.object(thermal.shutil, "which", return_value=None), patch.object(thermal, "_run", return_value=output):

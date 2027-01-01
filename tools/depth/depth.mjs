@@ -21,6 +21,7 @@ import {
   EXIT_REFUSED,
   EXIT_THERMAL_ABORT,
   LockHeldError,
+  SensorUnavailableError,
   ThermalAbortError,
   acquireLock,
   restWithThermalGuard,
@@ -212,7 +213,7 @@ async function main() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
-    if (error instanceof LockHeldError) process.exitCode = EXIT_REFUSED;
+    if (error instanceof LockHeldError || error instanceof SensorUnavailableError) process.exitCode = EXIT_REFUSED;
     else if (error instanceof ThermalAbortError) process.exitCode = EXIT_THERMAL_ABORT;
     else process.exitCode = 1;
   });

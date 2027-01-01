@@ -13,6 +13,7 @@ import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
 import { encodeGreyPng, readPngHeader } from './png.mjs';
 import {
   LockHeldError,
+  SensorUnavailableError,
   ThermalAbortError,
   ThermalWatchdog,
   acquireLock,
@@ -38,12 +39,26 @@ test('prefers the counter and falls back to the hottest WMI zone on failure', as
   }), 92.1);
 });
 
-test('refuses missing or invalid readings and explains timeouts', async () => {
+test('filters each zone before taking the maximum, then tries WMI if none remain', async () => {
+  const read = (counter, wmi) => readWindowsTemperature((_file, args, opts, done) => {
+    const primary = args.at(-1).includes('Get-Counter');
+    if (!primary) assert.equal(opts.timeout, 20_000);
+    done(null, primary ? counter : wmi);
+  }, () => {});
+  assert.equal(await read('warning\n0\n97,5\n999', '3100'), 97.5);
+  assert.ok(Math.abs(await read('warning\n-273,15\n999', 'warning\n0\n3582\n9999') - 85.05) < 0.001);
+  assert.equal(await read('', '0'), null);
+  assert.equal(await read('bad', 'bad'), null);
+});
+
+test('reports both timeouts and refuses startup without a reading', async () => {
   const timeout = Object.assign(new Error(), { killed: true });
-  await assert.rejects(readWindowsTemperature((_f, _a, _o, done) => done(timeout)), /30 s.*WMI/);
-  await assert.rejects(readWindowsTemperature((_f, _a, _o, done) => done(null, '')), /no zones/);
-  await assert.rejects(readWindowsTemperature((_f, args, _o, done) =>
-    done(null, args.at(-1).includes('Get-Counter') ? '' : '0')), /implausible/);
+  const messages = [];
+  const read = () => readWindowsTemperature((_f, _a, _o, done) => done(timeout), (msg) => messages.push(msg));
+  assert.equal(await read(), null);
+  assert.match(messages[0], /30 s.*WMI.*20 s/);
+  await assert.rejects(waitUntilCool({ pauseAt: 80, resumeAt: 70, read }),
+    (error) => error instanceof SensorUnavailableError && /--no-thermal-guard/.test(error.message));
 });
 
 test('model revision is pinned to an exact commit SHA', () => {

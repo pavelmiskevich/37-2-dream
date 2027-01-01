@@ -112,12 +112,21 @@ def parse_typeperf(text: str) -> list[float]:
         if not cell:
             continue
         try:
-            values.append(float(cell))
-        except ValueError as exc:
-            raise SensorError(f"typeperf: bad value {cell!r}") from exc
+            values.append(float(cell.replace(",", ".")))
+        except ValueError:
+            continue
     if not values:
         raise SensorError("typeperf: empty sample")
     return values
+
+
+def _hottest_zone(raw: list[float], divisor: float) -> float:
+    lo, hi = PLAUSIBLE_C
+    temperatures = (value / divisor - KELVIN_OFFSET for value in raw)
+    hottest = max((value for value in temperatures if lo <= value <= hi), default=None)
+    if hottest is None:
+        raise SensorError("no plausible ACPI zone temperature")
+    return hottest
 
 
 class WindowsThermalZoneSensor:
@@ -141,10 +150,10 @@ class WindowsThermalZoneSensor:
         for counter, divisor in self.COUNTERS if shutil.which("typeperf") else ():
             try:
                 raw = parse_typeperf(_run(["typeperf", counter, "-sc", "1"], self.timeout))
+                return _hottest_zone(raw, divisor)
             except SensorError as exc:
                 errors.append(str(exc))
                 continue
-            return _check_plausible(max(raw) / divisor - KELVIN_OFFSET, self.name)
         # WMI exposes the ACPI zones in tenths of a kelvin, independent of locale.
         command = (
             r"Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature "
@@ -152,11 +161,9 @@ class WindowsThermalZoneSensor:
         )
         try:
             output = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command], self.timeout)
-            values = [int(line) for line in output.splitlines() if line.strip()]
-            if values:
-                return _check_plausible(max(values) / 10 - KELVIN_OFFSET, "WMI")
-            errors.append("WMI: no ACPI zones")
-        except (SensorError, ValueError) as exc:
+            values = [float(line) for line in output.splitlines() if line.strip().isdecimal()]
+            return _hottest_zone(values, 10)
+        except SensorError as exc:
             errors.append(f"WMI: {exc}")
         raise SensorError("Check Windows thermal counters and WMI access. " + "; ".join(errors))
 
