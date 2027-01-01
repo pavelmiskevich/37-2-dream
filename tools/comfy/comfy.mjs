@@ -382,9 +382,13 @@ export function importResults(
     const sidecar = join(path.includes('/') || path.includes('\\') ? dirname(path) : opts.out, `${name}.json`);
     if (!existsSync(sidecar)) throw new Error(`No ${sidecar}: fetch the result first`);
     const job = readJson(sidecar);
-    const firstFile = job.files?.[0];
-    if (!firstFile) throw new Error(`No output file recorded in ${sidecar}`);
-    const source = join(dirname(sidecar), firstFile);
+    if (!Array.isArray(job.files) || !job.files.length) throw new Error(`No output file recorded in ${sidecar}`);
+    const explicit = /\.(png|mp4|webm)$/i.test(path);
+    const file = explicit ? basename(path) : job.files.length === 1 ? job.files[0] : undefined;
+    if (!file || !job.files.includes(file)) {
+      throw new Error(`${target}: choose one of ${job.files.join(', ')}`);
+    }
+    const source = join(dirname(sidecar), file);
     if (!existsSync(source)) throw new Error(`No ${source}: fetch the result first`);
     const n = (taken.get(job.id) ?? 0) + 1;
     taken.set(job.id, n);
