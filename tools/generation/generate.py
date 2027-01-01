@@ -349,8 +349,8 @@ def cleanup_orphan_stills(
 class EmbedCache:
     """Encoded prompts on disk, keyed by encoder versions, model, dtype and prompt.
 
-    The key does not depend on the device: a cache filled on the desktop can be
-    copied to the laptop, which then never loads the text encoder.
+    Devices are not keyed separately. Sharing requires identical package
+    versions, including local build tags such as +cu128 and +xpu.
     """
 
     FORMAT = 2

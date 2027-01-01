@@ -186,6 +186,16 @@ class EmbedCacheTest(unittest.TestCase):
                     versions[package] = version
                     self.assertEqual(key().read_bytes(), b"existing")
 
+    def test_torch_build_tags_do_not_share_embeddings(self) -> None:
+        from unittest.mock import patch
+
+        versions = {"torch": "2.8.0+cu128", "transformers": "1", "diffusers": "2"}
+        with patch("importlib.metadata.version", side_effect=versions.get):
+            cuda = generate.EmbedCache(Path("cache"))
+            versions["torch"] = "2.8.0+xpu"
+            xpu = generate.EmbedCache(Path("cache"))
+        self.assertNotEqual(cuda.path("m", "bfloat16", "yard"), xpu.path("m", "bfloat16", "yard"))
+
     def test_key_depends_on_model_dtype_and_prompt(self) -> None:
         cache = generate.EmbedCache(Path("cache"))
         path = cache.path("m", "bfloat16", "a yard")
