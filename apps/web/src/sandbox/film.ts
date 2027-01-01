@@ -107,6 +107,7 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
   // Pause the picture synchronously, even if the audio clock takes time to stop.
   const play = async () => {
     let transition = 0;
+    let resumeFailure: { error: unknown } | undefined;
     const visibility = () => {
       const current = ++transition;
       if (document.hidden) {
@@ -120,8 +121,9 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
         })
         .catch((error: unknown) => {
           if (current !== transition) return;
+          // stop() resolves playback even on failure. Keep watch() on its error path.
+          resumeFailure = { error };
           player.stop();
-          showSandboxError(error);
         });
     };
     const ended = player.play({ audio, from: bench.from });
@@ -129,6 +131,7 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     if (document.hidden) visibility();
     try {
       await ended;
+      if (resumeFailure) throw resumeFailure.error;
     } finally {
       transition++;
       document.removeEventListener('visibilitychange', visibility);

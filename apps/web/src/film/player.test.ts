@@ -134,15 +134,25 @@ describe('FilmPlayer pause over a hidden tab (#219)', () => {
       library: manifest,
       root: '/library/',
     });
-    await player.load(film);
+    await player.load({
+      ...film,
+      sounds: [
+        { at: 0, sound: 'hum', action: 'start' },
+        { at: 1.05, sound: 'monitor', action: 'hit' },
+        { at: 1.15, sound: 'hum', action: 'stop' },
+        { at: 1.21, sound: 'fall_wind', action: 'start' },
+        { at: 20, sound: 'monitor', action: 'hit' },
+      ],
+    });
     void player.play({ audio });
 
     for (let t = 0; t < 1; t += 1 / 60) {
       harness.now = t;
       harness.loop?.();
     }
-    const firstSecond = events.length;
-    expect(firstSecond).toBeGreaterThan(0);
+    harness.now = 1;
+    harness.loop?.();
+    expect(events).toEqual([{ type: 'sound.start', sound: 'hum' }]);
 
     player.pause();
     expect(player.paused).toBe(true);
@@ -161,8 +171,13 @@ describe('FilmPlayer pause over a hidden tab (#219)', () => {
 
     // The film went on from where it stopped, not 60 seconds deep.
     expect(player.stats.time).toBeCloseTo(1.2, 1);
-    // Not an avalanche of state commands: no more than an ordinary second fired.
-    expect(events.length).toBeLessThanOrEqual(firstSecond);
+    expect(events).toEqual([
+      { type: 'monitor.beep' },
+      { type: 'sound.stop', sound: 'hum' },
+    ]);
+    harness.now = resumed + 0.22;
+    harness.loop?.();
+    expect(events[2]).toEqual({ type: 'wind.start' });
     player.dispose();
   });
 });

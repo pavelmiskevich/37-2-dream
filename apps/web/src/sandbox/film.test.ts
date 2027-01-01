@@ -132,6 +132,7 @@ function setupSandbox(search = '?sandbox=film') {
     hold: vi.fn(),
     pause: vi.fn(() => order.push('pause')),
     resume: vi.fn(() => order.push('player')),
+    stop: vi.fn<() => void>(),
   };
 
   mocks.fetchLibrary.mockResolvedValue({ version: 1, assets: [] });
@@ -191,6 +192,27 @@ describe('startFilmSandbox hidden tab (#219)', () => {
     // not advance a frame before its clock runs again.
     expect(order).toEqual(['pause', 'suspend', 'context', 'player']);
     expect(player.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the gate hidden when stop resolves playback after an audio resume failure', async () => {
+    const { body, player, context, audio, setHidden } = setupSandbox();
+    player.play.mockImplementation(() => new Promise<void>((resolve) => {
+      player.stop.mockImplementation(() => resolve());
+    }));
+    context.resume.mockRejectedValueOnce(new Error('resume rejected'));
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const sleep = body.querySelector('.film-gate-sleep')!;
+    sleep.click();
+    await flush();
+    setHidden(true);
+    setHidden(false);
+    await flush();
+    expect(player.stop).toHaveBeenCalledOnce();
+    expect(player.resume).not.toHaveBeenCalled();
+    expect(body.querySelector('[data-sandbox-error]')?.textContent).toContain('resume rejected');
+    expect(body.querySelector('.film-gate')!.hidden).toBe(true);
+    expect(sleep.textContent).not.toBe('Уснуть снова');
+    expect(audio.dispose).toHaveBeenCalledWith(0.5);
   });
 
   it('starts paused when hidden during unlock and ignores a stale resume', async () => {
