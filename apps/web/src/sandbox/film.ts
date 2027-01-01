@@ -161,11 +161,14 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
   noFlashLabel.append(noFlash, el('span', '', NO_FLASH_LABEL));
   const sleep = el('button', 'film-gate-sleep', 'Уснуть');
   sleep.type = 'button';
+  let replay = false;
   const meta = el('p', 'film-gate-meta', `${film.seed} · ${film.length === 'short' ? '37 с' : `${Math.round(film.duration)} с`}`);
   gate.append(title, warning, noFlashLabel, sleep, meta);
   document.body.append(gate);
 
   const watch = async () => {
+    // The previous run left the cache at the end of the film.
+    if (replay) await player.load(film, bench.from);
     gate.hidden = true;
     player.settings = { noFlash: noFlash.checked };
     audio?.dispose();
@@ -179,19 +182,22 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
       audio = null;
     }
     // Awake: the bench offers the same dream again.
+    replay = true;
+    sleep.disabled = false;
     sleep.textContent = 'Уснуть снова';
     title.textContent = 'Ничего страшного. Просто приснилось.';
     gate.hidden = false;
   };
   sleep.addEventListener('click', () => {
+    if (sleep.disabled) return;
     sleep.disabled = true;
     // Unlocked right inside the click: browsers start audio only from a gesture.
     void unlockAudio(context ?? undefined)
       .then((ctx) => (context = ctx))
       .catch((error: unknown) => console.warn('Sound is not available; the film plays silent', error))
       .finally(() => {
-        sleep.disabled = false;
         void watch().catch((error: unknown) => {
+          gate.hidden = true;
           showSandboxError(error);
         });
       });
