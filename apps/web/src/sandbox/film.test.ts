@@ -87,16 +87,42 @@ async function flush(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-function setupSandbox() {
+function setupSandbox(search = '?sandbox=film') {
   const body = new StubElement('body');
-  vi.stubGlobal('document', {
+  const docListeners = new Map<string, Array<() => void>>();
+  const doc = {
     body,
     createElement: (tag: string) => new StubElement(tag),
-  });
+    hidden: false,
+    addEventListener: (type: string, listener: () => void) => {
+      docListeners.set(type, [...(docListeners.get(type) ?? []), listener]);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      docListeners.set(type, (docListeners.get(type) ?? []).filter((fn) => fn !== listener));
+    },
+  };
+  vi.stubGlobal('document', doc);
   vi.stubGlobal('window', {
-    location: { search: '?sandbox=film' },
+    location: { search },
   });
 
+  // The order sound and picture were held and released in: for #219 it matters
+  // not only that both stop together, but that the sound clock runs again
+  // before the player is allowed to move.
+  const order: string[] = [];
+  const context = {
+    state: 'running',
+    suspend: vi.fn(() => {
+      order.push('suspend');
+      context.state = 'suspended';
+      return Promise.resolve();
+    }),
+    resume: vi.fn(() => {
+      order.push('context');
+      context.state = 'running';
+      return Promise.resolve();
+    }),
+  };
   const audio = { dispose: vi.fn() };
   const player = {
     settings: { noFlash: false },
@@ -105,6 +131,9 @@ function setupSandbox() {
     load: vi.fn(() => Promise.resolve()),
     play: vi.fn(() => Promise.resolve()),
     hold: vi.fn(),
+    pause: vi.fn(() => order.push('pause')),
+    resume: vi.fn(() => order.push('player')),
+    stop: vi.fn<() => void>(),
   };
 
   mocks.fetchLibrary.mockResolvedValue({ version: 1, assets: [] });
@@ -119,11 +148,117 @@ function setupSandbox() {
   mocks.FilmPlayer.mockImplementation(function MockFilmPlayer() {
     return player;
   });
-  mocks.unlockAudio.mockResolvedValue({});
+  mocks.unlockAudio.mockResolvedValue(context);
   mocks.createAudioEngine.mockReturnValue(audio);
 
-  return { body, audio, player };
+  /** Hides or shows the tab the way a browser does: the state first, then the event. */
+  const setHidden = (hidden: boolean) => {
+    doc.hidden = hidden;
+    for (const listener of docListeners.get('visibilitychange') ?? []) listener();
+  };
+
+  return { body, audio, context, order, player, setHidden };
 }
+
+describe('startFilmSandbox hidden tab (#219)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('holds sound and picture together when the tab hides and goes on in order when it shows', async () => {
+    const { body, player, order, setHidden } = setupSandbox();
+    player.play.mockReturnValue(new Promise<void>(() => {}));
+
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const sleep = body.querySelector('.film-gate-sleep')!;
+    sleep.click();
+    await flush();
+    expect(player.play).toHaveBeenCalledTimes(1);
+
+    setHidden(true);
+    // Both stop on the hide event: a browser stops the animation loop anyway,
+    // and an unsuspended audio clock would run ahead a minute and dump all
+    // skipped cues at once on return.
+    expect(order).toEqual(['pause', 'suspend']);
+
+    setHidden(false);
+    await flush();
+    // The sound context goes first, the film only after it: the player must
+    // not advance a frame before its clock runs again.
+    expect(order).toEqual(['pause', 'suspend', 'context', 'player']);
+    expect(player.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the gate hidden when stop resolves playback after an audio resume failure', async () => {
+    const { body, player, context, audio, setHidden } = setupSandbox();
+    player.play.mockImplementation(() => new Promise<void>((resolve) => {
+      player.stop.mockImplementation(() => resolve());
+    }));
+    context.resume.mockRejectedValueOnce(new Error('resume rejected'));
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const sleep = body.querySelector('.film-gate-sleep')!;
+    sleep.click();
+    await flush();
+    setHidden(true);
+    setHidden(false);
+    await flush();
+    expect(player.stop).toHaveBeenCalledOnce();
+    expect(player.resume).not.toHaveBeenCalled();
+    expect(body.querySelector('[data-sandbox-error]')?.textContent).toContain('resume rejected');
+    expect(body.querySelector('.film-gate')!.hidden).toBe(true);
+    expect(sleep.textContent).not.toBe('Уснуть снова');
+    expect(audio.dispose).toHaveBeenCalledWith(0.5);
+  });
+
+  it('starts paused when hidden during unlock and ignores a stale resume', async () => {
+    const { body, player, order, setHidden } = setupSandbox();
+    player.play.mockReturnValue(new Promise<void>(() => {}));
+    await startFilmSandbox({} as HTMLCanvasElement);
+    body.querySelector('.film-gate-sleep')!.click();
+    setHidden(true);
+    await flush();
+    expect(order).toEqual(['pause', 'suspend']);
+    setHidden(false);
+    setHidden(true);
+    await flush();
+    expect(player.resume).not.toHaveBeenCalled();
+    setHidden(false);
+    await flush();
+    expect(player.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds a silent autoplay run by picture alone', async () => {
+    const { player, order, setHidden } = setupSandbox('?sandbox=film&autoplay=1');
+    player.play.mockReturnValue(new Promise<void>(() => {}));
+
+    await startFilmSandbox({} as HTMLCanvasElement);
+    expect(player.play).toHaveBeenCalledTimes(1);
+
+    setHidden(true);
+    expect(order).toEqual(['pause']);
+    setHidden(false);
+    await flush();
+    expect(order).toEqual(['pause', 'player']);
+  });
+
+  it('does nothing when the tab hides with no run on screen', async () => {
+    const { order, player, setHidden } = setupSandbox();
+
+    await startFilmSandbox({} as HTMLCanvasElement);
+    setHidden(true);
+    setHidden(false);
+    await flush();
+
+    expect(order).toEqual([]);
+    expect(player.play).not.toHaveBeenCalled();
+  });
+});
 
 describe('startFilmSandbox audio cleanup (#95)', () => {
   beforeEach(() => {
