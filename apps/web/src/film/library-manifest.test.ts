@@ -95,6 +95,9 @@ describe('library manifest', () => {
     expect(asset.generation.prompt.trim()).not.toBe('');
     expect(Number.isInteger(asset.generation.seed)).toBe(true);
     expect(asset.generation.source).not.toBe('');
+    if (asset.generation.source === 'local-laptop' || asset.generation.weights !== undefined) {
+      expect(asset.generation.weights).toMatch(/\.gguf$/);
+    }
   });
 
   it('takes the prompt and seed of every still from the catalog (#91)', async () => {

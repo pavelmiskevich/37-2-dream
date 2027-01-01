@@ -149,6 +149,19 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(asset["generation"]["prompt"], "scene a. style.")
         self.assertEqual(asset["generation"]["source"], "local-laptop")
 
+    def test_records_gguf_identifier_without_a_local_directory(self) -> None:
+        catalog = catalog_of(scene("a"))
+
+        def weights(spec: str) -> str:
+            item = generate.make_asset(catalog.scenes[0], catalog, width=1280, height=720, source="x", gguf=spec)
+            return item["generation"]["weights"]
+
+        self.assertEqual(weights(generate.LAPTOP_GGUF), generate.LAPTOP_GGUF)
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "local.gguf"
+            local.touch()
+            self.assertEqual(weights(str(local)), local.name)
+
     def test_upsert_and_atomic_write(self) -> None:
         catalog = catalog_of(scene("a"), scene("b"))
         a, b = (generate.make_asset(s, catalog, width=1280, height=720, source="x") for s in catalog.scenes)

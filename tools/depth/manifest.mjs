@@ -1,5 +1,5 @@
 // Pure helpers over the library manifest (`LibraryManifest`, dream-core film/library.ts).
-// The manifest is edited as text: only a `depth` line is added or replaced, so
+// The manifest is edited as text: only the depth metadata is added or replaced, so
 // the file keeps its formatting and parallel edits (new frames) merge cleanly.
 
 /** Depth maps are half the frame in each dimension (D-028). */
@@ -35,8 +35,9 @@ function escapeRegExp(text) {
  * @param {string} text
  * @param {string} file
  * @param {string} depth
+ * @param {{ depthModel: string, depthLicense: string }} [provenance]
  */
-export function setDepthInText(text, file, depth) {
+export function setDepthInText(text, file, depth, provenance) {
   const fileLine = new RegExp(`^([ \\t]*)"file":[ \\t]*${escapeRegExp(JSON.stringify(file))},[ \\t]*(\\r?\\n)`, 'gm');
   const matches = [...text.matchAll(fileLine)];
   if (matches.length !== 1) {
@@ -45,16 +46,25 @@ export function setDepthInText(text, file, depth) {
   const match = matches[0];
   const [line, indent, newline] = match;
   const after = match.index + line.length;
-  const depthLine = `${indent}"depth": ${JSON.stringify(depth)},${newline}`;
+  const fields = { depth, ...provenance };
+  const depthLine = Object.entries(fields)
+    .map(([key, value]) => `${indent}"${key}": ${JSON.stringify(value)},${newline}`)
+    .join('');
   // An existing depth line right after the file line is replaced.
-  const existing = /^[ \t]*"depth":[ \t]*"(?:[^"\\]|\\.)*",[ \t]*\r?\n/.exec(text.slice(after));
-  const result = text.slice(0, after) + depthLine + text.slice(after + (existing ? existing[0].length : 0));
+  const fieldLine = /^[ \t]*"(depth|depthModel|depthLicense)"[ \t]*:[ \t]*"(?:[^"\\]|\\.)*"[ \t]*,[ \t]*\r?\n/;
+  let rest = text.slice(after);
+  for (;;) {
+    const field = fieldLine.exec(rest);
+    if (!field || !Object.hasOwn(fields, field[1])) break;
+    rest = rest.slice(field[0].length);
+  }
+  const result = text.slice(0, after) + depthLine + rest;
 
   // The edit must be exactly "this asset got this depth".
   const before = JSON.parse(text);
   const expected = {
     ...before,
-    assets: before.assets.map((asset) => (asset.file === file ? { ...asset, depth } : asset)),
+    assets: before.assets.map((asset) => (asset.file === file ? { ...asset, ...fields } : asset)),
   };
   const sortKeys = (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value)

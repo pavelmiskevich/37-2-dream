@@ -8,9 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { MODEL_ID, MODEL_REVISION, parseCli } from './depth.mjs';
+import { MODEL_ID, MODEL_REVISION, hasValidDepth, parseCli } from './depth.mjs';
 import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
-import { encodeGreyPng, readPngHeader } from './png.mjs';
+import { encodeGreyPng, readPngHeader, readPngText } from './png.mjs';
 import {
   LockHeldError,
   SensorUnavailableError,
@@ -72,6 +72,27 @@ test('depth maps are half the frame and live in depth/', () => {
   assert.equal(depthPath({ file: 'stills/yard-night.webp' }), 'depth/yard-night.png');
 });
 
+test('depth provenance is updated in place, including a change of revision', () => {
+  const set = (input, revision) => setDepthInText(input, 'stills/a.webp', 'depth/a.png', {
+    depthModel: `${MODEL_ID}@${revision}`, depthLicense: 'Apache-2.0',
+  });
+  const updated = set(set(text, 'main'), MODEL_REVISION);
+  assert.equal(updated, set(text, MODEL_REVISION));
+  const spaced = updated.replace(/"(depth|depthModel|depthLicense)": (.*),\n/g, '"$1" \t:  $2 , \t\n');
+  assert.notEqual(spaced, updated);
+  assert.equal(set(spaced, 'new'), set(text, 'new'));
+  assert.equal(JSON.parse(updated).assets[0].depthModel, `${MODEL_ID}@${MODEL_REVISION}`);
+});
+
+test('every tracked depth map matches its source, model, revision and license', () => {
+  const root = fileURLToPath(new URL('../../apps/web/public/library/', import.meta.url));
+  const manifest = JSON.parse(readFileSync(path.join(root, 'library.json'), 'utf8'));
+  for (const frame of manifest.assets.filter((item) => item.kind === 'still')) {
+    assert.ok(hasValidDepth(root, frame), frame.id);
+    assert.equal(hasValidDepth(root, { ...frame, depthModel: MODEL_ID + '@wrong' }), false);
+  }
+});
+
 test('setDepthInText adds one line and nothing else', () => {
   const result = setDepthInText(text, 'stills/b.webp', 'depth/b.png');
   const added = result.split('\n').filter((line) => !text.split('\n').includes(line));
@@ -96,6 +117,17 @@ test('setDepthInText refuses an unknown or ambiguous file', () => {
   assert.throws(() => setDepthInText(text, 'stills/missing.webp', 'depth/x.png'));
   const twin = `${JSON.stringify({ version: 1, assets: [asset('a'), asset('a')] }, null, 2)}\n`;
   assert.throws(() => setDepthInText(twin, 'stills/a.webp', 'depth/a.png'));
+});
+
+test('reads a Uint8Array slice and ignores text behind a broken PNG signature', () => {
+  const png = encodeGreyPng(Uint8Array.of(1), 1, 1, { Model: 'depth@test' });
+  const bytes = new Uint8Array(png.length + 3);
+  bytes.set(png, 3);
+  const slice = bytes.subarray(3);
+  assert.equal(readPngText(slice).Model, 'depth@test');
+  slice[0] = 0;
+  assert.deepEqual(Object.keys(readPngText(slice)), []);
+  assert.deepEqual(Object.keys(readPngText(slice.subarray(0, 2))), []);
 });
 
 test('encodeGreyPng writes a readable 8-bit greyscale PNG with its text', () => {

@@ -46,6 +46,24 @@ export function encodeGreyPng(pixels, width, height, text = {}) {
   ]);
 }
 
+/** Read uncompressed Latin-1 PNG metadata without decoding the pixels. */
+export function readPngText(bytes) {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = Object.create(null);
+  if (!buffer.subarray(0, SIGNATURE.length).equals(SIGNATURE)) return text;
+  for (let i = 8; i + 12 <= buffer.length;) {
+    const size = buffer.readUInt32BE(i);
+    if (i + size + 12 > buffer.length) break;
+    if (buffer.toString('ascii', i + 4, i + 8) === 'tEXt') {
+      const field = buffer.toString('latin1', i + 8, i + 8 + size);
+      const separator = field.indexOf('\0');
+      if (separator > 0) text[field.slice(0, separator)] = field.slice(separator + 1);
+    }
+    i += size + 12;
+  }
+  return text;
+}
+
 /**
  * @param {Uint8Array} bytes
  * @returns {{ width: number, height: number, bitDepth: number, colourType: number } | null} null when not a PNG

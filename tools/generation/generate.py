@@ -209,6 +209,7 @@ def make_asset(
     width: int,
     height: int,
     source: str,
+    gguf: str | None = None,
 ) -> dict[str, Any]:
     """A ``LibraryAsset`` (kind ``still``) for library.json."""
     return {
@@ -226,6 +227,7 @@ def make_asset(
         },
         "generation": {
             "model": catalog.model,
+            **({"weights": Path(gguf).name if Path(gguf).exists() else gguf} if gguf else {}),
             "license": catalog.license,
             "prompt": scene.prompt(catalog.style),
             "seed": scene.generation_seed(),
@@ -654,6 +656,7 @@ def commit_still(
     height: int,
     quality: int,
     source: str,
+    gguf: str | None = None,
     writer: Callable[[Path, Any], None] = write_json_atomic,
 ) -> None:
     """Save a still and update ``library.json``, rolling back a new orphan on failure."""
@@ -663,7 +666,7 @@ def commit_still(
         save_webp(image, webp_path, quality)
         manifest = upsert_asset(
             load_manifest(manifest_path),
-            make_asset(scene, catalog, width=width, height=height, source=source),
+            make_asset(scene, catalog, width=width, height=height, source=source, gguf=gguf),
         )
         writer(manifest_path, manifest)
     except BaseException:
@@ -853,6 +856,7 @@ def main(argv: list[str] | None = None) -> int:
                     height=args.height,
                     quality=args.quality,
                     source=profile.source,
+                    gguf=args.gguf if args.pipeline == "two-stage" else None,
                 )
                 mem = _device_memory(gen.torch, device)
                 peak = _process_peak_gib()
