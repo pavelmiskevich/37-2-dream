@@ -135,6 +135,45 @@ describe('startFilmSandbox audio cleanup (#95)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('waits for the opening texture at t on replay and ignores repeated clicks', async () => {
+    const { body, player } = setupSandbox();
+    window.location.search = '?sandbox=film&t=12.5';
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const sleep = body.querySelector('.film-gate-sleep')!;
+    sleep.click();
+    await flush();
+    let ready!: () => void;
+    player.load.mockReturnValueOnce(new Promise<void>((resolve) => { ready = resolve; }));
+    sleep.click();
+    sleep.click();
+    await flush();
+    expect(sleep.disabled).toBe(true);
+    expect(player.load).toHaveBeenCalledTimes(2);
+    expect(player.load).toHaveBeenLastCalledWith(expect.anything(), 12.5);
+    expect(mocks.unlockAudio).toHaveBeenCalledTimes(2);
+    expect(mocks.createAudioEngine).toHaveBeenCalledTimes(1);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    ready();
+    await flush();
+    expect(player.play).toHaveBeenCalledTimes(2);
+    expect(player.play).toHaveBeenLastCalledWith(expect.objectContaining({ from: 12.5 }));
+    expect(sleep.disabled).toBe(false);
+  });
+
+  it('shows the sandbox error without starting sound when the replay load fails', async () => {
+    const { body, player } = setupSandbox();
+    await startFilmSandbox({} as HTMLCanvasElement);
+    const sleep = body.querySelector('.film-gate-sleep')!;
+    sleep.click();
+    await flush();
+    player.load.mockRejectedValueOnce(new Error('missing opening shot'));
+    sleep.click();
+    await flush();
+    expect(body.querySelector('[data-sandbox-error]')?.textContent).toContain('missing opening shot');
+    expect(mocks.createAudioEngine).toHaveBeenCalledTimes(1);
+    expect(player.play).toHaveBeenCalledTimes(1);
+  });
+
   it('disposes audio and keeps gate hidden when player.play rejects', async () => {
     const { body, audio, player } = setupSandbox();
     player.play.mockRejectedValue(new Error('playback exploded'));
