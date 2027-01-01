@@ -55,15 +55,20 @@ export function convertStill(src, dst) {
   return probe(dst);
 }
 
+/** Minimum retained footage for a newly accepted clip, in seconds. */
+export function checkClipDuration(duration, from = 0) {
+  if (!Number.isFinite(duration) || !Number.isFinite(from) || from < 0 || duration < from + 2.5) {
+    throw new Error(`A clip must retain at least 2.5 s (duration ${duration} s, cut ${from} s)`);
+  }
+}
+
 /**
  * MP4 from ComfyUI → library MP4 (D-036). `from` (seconds) cuts the start off:
  * a sudden fall whose jolt comes late begins just before it (#155).
  */
 export function convertClip(src, dst, { from = 0 } = {}) {
   const size = probe(src);
-  if (!(from >= 0) || (size.duration > 0 && from >= size.duration - 1)) {
-    throw new Error(`${src}: cannot start at ${from} s of ${size.duration} s`);
-  }
+  checkClipDuration(size.duration, from);
   execFileSync(FFMPEG, [
     '-v', 'error', '-y', '-i', src,
     ...(from > 0 ? ['-ss', String(from)] : []),
@@ -72,7 +77,10 @@ export function convertClip(src, dst, { from = 0 } = {}) {
     '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     dst,
   ]);
-  return probe(dst);
+  // Seeking and frame rounding can shorten the encoded result.
+  const output = probe(dst);
+  checkClipDuration(output.duration);
+  return output;
 }
 
 /** The library entry of an accepted still; tags from the catalog scene. */

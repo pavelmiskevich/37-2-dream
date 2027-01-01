@@ -54,6 +54,16 @@ async function catalogSeed(scene: CatalogScene): Promise<number> {
 /** Licences that allow commercial use; the models of the project are all Apache-2.0. */
 const LICENSES = ['Apache-2.0'];
 
+// Previously accepted short cuts (#170). New imports always go through the 2.5 s check.
+const legacyCuts = new Map([
+  ['clip-drop-canyon-roof-tips', 2.417],
+  ['clip-drop-canyon-roof-tips-2', 2.417],
+  ['clip-drop-canyon-roof-tips-3', 2.417],
+  ['clip-drop-stairs-37-2', 2.417],
+  ['clip-drop-stairwell-spiral-2', 2.417],
+  ['clip-drop-stairwell-spiral-3', 2.042],
+]);
+
 describe('library manifest', () => {
   it('is a version 1 manifest with unique ids and files', () => {
     expect(manifest.version).toBe(1);
@@ -69,7 +79,9 @@ describe('library manifest', () => {
     // 16:9, the format of the dream.
     expect(asset.width).toBeGreaterThan(0);
     expect(asset.width * 9).toBe(asset.height * 16);
-    if (asset.kind === 'clip') expect(asset.duration).toBeGreaterThan(0);
+    if (asset.kind === 'clip' && (!legacyCuts.has(id) || asset.duration !== legacyCuts.get(id))) {
+      expect(asset.duration).toBeGreaterThanOrEqual(2.5);
+    }
 
     expect(LOCATION_TAGS).toContain(asset.tags.location);
     expect(PEOPLE_TAGS).toContain(asset.tags.people);
