@@ -29,12 +29,15 @@ describe('random streams of the edit and journal', () => {
           for (const key of actual) keys.add(key);
         }
 
-        // A regression sample, not a guarantee of unique 32-bit values for all seeds.
-        const owners = new Map<number, string>();
+        // A single 32-bit draw can coincide by chance. Compare adjacent pairs.
+        const owners = new Map<string, string>();
         for (const key of keys) {
           const stream = random.createSeededRng(key);
-          for (let i = 0; i < 16; i++) {
-            const value = stream.nextUint32();
+          let first = stream.nextUint32();
+          for (let i = 1; i < 16; i++) {
+            const second = stream.nextUint32();
+            const value = `${first}:${second}`;
+            first = second;
             const previous = owners.get(value);
             if (previous !== undefined && previous !== key) {
               throw new Error(`Overlapping streams: ${previous} and ${key} at ${value}`);
