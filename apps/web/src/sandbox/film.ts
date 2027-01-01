@@ -167,6 +167,7 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
       .catch((error: unknown) => console.warn('Sound is not available; the film plays silent', error))
       .finally(() => {
         void watch().catch((error: unknown) => {
+          gate.hidden = true;
           showSandboxError(error);
         });
       });

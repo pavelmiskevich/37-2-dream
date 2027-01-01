@@ -170,6 +170,8 @@ describe('startFilmSandbox audio cleanup (#95)', () => {
     sleep.click();
     await flush();
     expect(body.querySelector('[data-sandbox-error]')?.textContent).toContain('missing opening shot');
+    expect(body.querySelector('.film-gate')!.hidden).toBe(true);
+    expect(sleep.disabled).toBe(true);
     expect(mocks.createAudioEngine).toHaveBeenCalledTimes(1);
     expect(player.play).toHaveBeenCalledTimes(1);
   });
