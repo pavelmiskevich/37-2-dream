@@ -13,9 +13,11 @@ import { depthPath, depthSize, setDepthInText } from './manifest.mjs';
 import { encodeGreyPng, readPngHeader } from './png.mjs';
 import {
   LockHeldError,
+  SensorUnavailableError,
   ThermalAbortError,
   ThermalWatchdog,
   acquireLock,
+  readWindowsTemperature,
   restWithThermalGuard,
   runProtected,
   waitUntilCool,
@@ -23,6 +25,41 @@ import {
 
 const asset = (id, extra = {}) => ({ id, kind: 'still', file: `stills/${id}.webp`, width: 1280, height: 720, tags: { motifs: [] }, ...extra });
 const text = `${JSON.stringify({ version: 1, assets: [asset('a'), asset('b')] }, null, 2)}\n`;
+
+test('prefers the counter and falls back to the hottest WMI zone on failure', async () => {
+  const run = (_file, args, _opts, done) => {
+    if (args.at(-1).includes('Get-Counter')) return done(new Error('missing'));
+    assert.match(args.at(-1), /MSAcpi_ThermalZoneTemperature/);
+    done(null, '3100\r\n3582\r\n');
+  };
+  assert.ok(Math.abs(await readWindowsTemperature(run) - 85.05) < 0.001);
+  assert.equal(await readWindowsTemperature((_file, args, _opts, done) => {
+    assert.match(args.at(-1), /Get-Counter/);
+    done(null, '42,5\n92,1');
+  }), 92.1);
+});
+
+test('filters each zone before taking the maximum, then tries WMI if none remain', async () => {
+  const read = (counter, wmi) => readWindowsTemperature((_file, args, opts, done) => {
+    const primary = args.at(-1).includes('Get-Counter');
+    if (!primary) assert.equal(opts.timeout, 20_000);
+    done(null, primary ? counter : wmi);
+  }, () => {});
+  assert.equal(await read('warning\n0\n97,5\n999', '3100'), 97.5);
+  assert.ok(Math.abs(await read('warning\n-273,15\n999', 'warning\n0\n3582\n9999') - 85.05) < 0.001);
+  assert.equal(await read('', '0'), null);
+  assert.equal(await read('bad', 'bad'), null);
+});
+
+test('reports both timeouts and refuses startup without a reading', async () => {
+  const timeout = Object.assign(new Error(), { killed: true });
+  const messages = [];
+  const read = () => readWindowsTemperature((_f, _a, _o, done) => done(timeout), (msg) => messages.push(msg));
+  assert.equal(await read(), null);
+  assert.match(messages[0], /30 s.*WMI.*20 s/);
+  await assert.rejects(waitUntilCool({ pauseAt: 80, resumeAt: 70, read }),
+    (error) => error instanceof SensorUnavailableError && /--no-thermal-guard/.test(error.message));
+});
 
 test('model revision is pinned to an exact commit SHA', () => {
   assert.equal(MODEL_ID, 'onnx-community/depth-anything-v2-small');

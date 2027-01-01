@@ -85,7 +85,9 @@ def _run(cmd: list[str], timeout: float) -> str:
             timeout=timeout,
             creationflags=flags,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired as exc:
+        raise SensorError(f"{cmd[0]} did not respond within {timeout:g} s; retry later") from exc
+    except OSError as exc:
         raise SensorError(f"{cmd[0]}: {exc}") from exc
     if proc.returncode != 0:
         raise SensorError(f"{cmd[0]} exited with {proc.returncode}: {proc.stdout.strip()} {proc.stderr.strip()}")
@@ -110,12 +112,21 @@ def parse_typeperf(text: str) -> list[float]:
         if not cell:
             continue
         try:
-            values.append(float(cell))
-        except ValueError as exc:
-            raise SensorError(f"typeperf: bad value {cell!r}") from exc
+            values.append(float(cell.replace(",", ".")))
+        except ValueError:
+            continue
     if not values:
         raise SensorError("typeperf: empty sample")
     return values
+
+
+def _hottest_zone(raw: list[float], divisor: float) -> float:
+    lo, hi = PLAUSIBLE_C
+    temperatures = (value / divisor - KELVIN_OFFSET for value in raw)
+    hottest = max((value for value in temperatures if lo <= value <= hi), default=None)
+    if hottest is None:
+        raise SensorError("no plausible ACPI zone temperature")
+    return hottest
 
 
 class WindowsThermalZoneSensor:
@@ -135,17 +146,26 @@ class WindowsThermalZoneSensor:
         self.timeout = timeout
 
     def read(self) -> float:
-        if shutil.which("typeperf") is None:
-            raise SensorError("typeperf not found (Windows only)")
         errors = []
-        for counter, divisor in self.COUNTERS:
+        for counter, divisor in self.COUNTERS if shutil.which("typeperf") else ():
             try:
                 raw = parse_typeperf(_run(["typeperf", counter, "-sc", "1"], self.timeout))
+                return _hottest_zone(raw, divisor)
             except SensorError as exc:
                 errors.append(str(exc))
                 continue
-            return _check_plausible(max(raw) / divisor - KELVIN_OFFSET, self.name)
-        raise SensorError("; ".join(errors))
+        # WMI exposes the ACPI zones in tenths of a kelvin, independent of locale.
+        command = (
+            r"Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature "
+            "-ErrorAction Stop | Select-Object -ExpandProperty CurrentTemperature"
+        )
+        try:
+            output = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command], self.timeout)
+            values = [float(line) for line in output.splitlines() if line.strip().isdecimal()]
+            return _hottest_zone(values, 10)
+        except SensorError as exc:
+            errors.append(f"WMI: {exc}")
+        raise SensorError("Check Windows thermal counters and WMI access. " + "; ".join(errors))
 
 
 def parse_nvidia_smi(text: str) -> list[float]:
