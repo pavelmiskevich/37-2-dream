@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
 import { importResults } from './comfy.mjs';
 import { clipJobs, defaultStillSeed, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, stillSeed, variantId, withVariants } from './jobs.mjs';
-import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
+import { addCatalogVariant, checkClipDuration, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, only, readWorkflow } from './workflows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -242,6 +242,15 @@ describe('into the library', () => {
     const swing = library.assets.find((a) => a.id === 'clip-yard-swing-alone');
     assert.deepEqual(Object.keys(asset), Object.keys(swing));
     assert.deepEqual(Object.keys(asset.generation), Object.keys(swing.generation));
+  });
+
+  it('requires at least 2.5 seconds before and after encoding a clip', () => {
+    checkClipDuration(2.5);
+    checkClipDuration(4, 1.5);
+    assert.throws(() => checkClipDuration(4 - 1 / 24, 1.5), /at least 2.5/);
+    assert.throws(() => checkClipDuration(2.5 - 1 / 24), /at least 2.5/);
+    for (const duration of [0, NaN, Infinity]) assert.throws(() => checkClipDuration(duration));
+    assert.throws(() => checkClipDuration(3, -1));
   });
 
   it('names variants of one id and reads the cut of a clip (#155)', () => {
