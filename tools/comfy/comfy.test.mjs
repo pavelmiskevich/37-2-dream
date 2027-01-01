@@ -579,6 +579,26 @@ describe('importResults consistency (#163)', () => {
     }
   });
 
+  it('requires an explicit still catalog for a separate library and updates only that copy', () => {
+    const f = makeFixture();
+    try {
+      const production = resolve(HERE, '../generation/prompts.json');
+      const before = readFileSync(production, 'utf8');
+      f.writeResult('yard-base_105', stillJob('yard-base', 105), 'new-still');
+      const opts = { library: f.lib, out: f.out, positionals: ['yard-base_105'] };
+      const deps = { convertStill: f.fakeDeps().convertStill };
+      assert.throws(() => importResults(opts, deps), /--catalog/);
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'orig-still');
+      assert.equal(readJson(f.catalogPath).scenes[0].seed, 100);
+      importResults({ ...opts, catalog: f.catalogPath }, deps);
+      assert.equal(readJson(f.catalogPath).scenes[0].seed, 105);
+      assert.equal(readJson(f.manifestPath).assets[0].generation.seed, 105);
+      assert.equal(readFileSync(production, 'utf8'), before);
+    } finally {
+      f.cleanup();
+    }
+  });
+
   it('keeps stills, manifest and catalog consistent on failure and updates them on retry', () => {
     const f = makeFixture();
     try {
