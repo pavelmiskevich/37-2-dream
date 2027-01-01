@@ -127,9 +127,9 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
   noFlash.checked = bench.noFlash;
   const noFlashLabel = el('label', 'film-gate-option');
   noFlashLabel.append(noFlash, ' без вспышек и резких скримеров');
-  let replay = false;
   const sleep = el('button', 'film-gate-sleep', 'Уснуть');
   sleep.type = 'button';
+  let replay = false;
   const meta = el('p', 'film-gate-meta', `${film.seed} · ${film.length === 'short' ? '37 с' : `${Math.round(film.duration)} с`}`);
   gate.append(title, warning, noFlashLabel, sleep, meta);
   document.body.append(gate);
