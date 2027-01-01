@@ -1,6 +1,6 @@
 import type { CutKind, Shot } from '@dream/core';
 import { describe, expect, it } from 'vitest';
-import { MIN_FLASH_GAP, NO_OVERLAY, overlayAt, planFilm, scareAt, shotAt, SOFT_SCARE_RISE } from './timeline';
+import { MIN_FLASH_GAP, NO_OVERLAY, overlayAt, planFilm, scareAt, shotAt } from './timeline';
 
 const FLASHES_ON = { noFlash: false };
 const NO_FLASH = { noFlash: true };
@@ -148,13 +148,10 @@ describe('scareAt', () => {
     expect(scareAt(scare, 0, false, FLASHES_ON).flash).toBe(0);
   });
 
-  it('is softened without flashes: no flash or shake, eases in, weaker', () => {
+  it('is switched off entirely without flashes (D-045)', () => {
     expect(scareAt(scare, 0, true, NO_FLASH)).toEqual({ punch: 0, flash: 0, shake: 0 });
-    const peak = scareAt(scare, SOFT_SCARE_RISE, true, NO_FLASH);
-    expect(peak.flash).toBe(0);
-    expect(peak.shake).toBe(0);
-    expect(peak.punch).toBeGreaterThan(0);
-    expect(peak.punch).toBeLessThan(0.5);
+    expect(scareAt(scare, 0.12, true, NO_FLASH)).toEqual({ punch: 0, flash: 0, shake: 0 });
+    expect(scareAt(scare, 0.24, true, NO_FLASH)).toEqual({ punch: 0, flash: 0, shake: 0 });
   });
 
   it('is nothing for an ordinary shot', () => {

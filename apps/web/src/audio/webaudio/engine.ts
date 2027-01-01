@@ -212,7 +212,7 @@ class WebAudioEngine implements AudioEngine {
         this.creak.play(event.strength, event.pitch ?? 1, this.layers.location);
         break;
       case 'stinger.hit':
-        this.stinger.play(event.strength ?? 1, event.soft ?? false, this.stingerBus);
+        this.stinger.play(event.strength ?? 1, this.stingerBus);
         break;
       case 'gasp':
         this.gasp.play(event.strength ?? 1, this.stingerBus);

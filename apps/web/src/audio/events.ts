@@ -47,9 +47,9 @@ export type SoundEvent =
   /**
    * The scare's stinger, played at once past the layers and the master
    * volume, so it is heard even through a silenced mix. `strength` 0…1
-   * (default 1); `soft` is the "без вспышек" variant (D-009).
+   * (default 1). "Без вспышек" never sends it (D-045).
    */
-  | { type: 'stinger.hit'; strength?: number; soft?: boolean }
+  | { type: 'stinger.hit'; strength?: number }
   /** The sharp breath of waking from a fall (#134), on the stinger's bus. `strength` 0…1 (default 1). */
   | { type: 'gasp'; strength?: number }
   /** The rushing wind of a fall (#137): rises from now on, past the master volume; `wind.stop` cuts it dead. */

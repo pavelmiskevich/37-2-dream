@@ -3,9 +3,8 @@ import { clamp01, lerp } from './math';
 /**
  * The scare's "удар": a stab of a dissonant cluster that screeches up into
  * pitch, a sub boom that drops away and a burst of noise, all hitting at once
- * and dying within a couple of seconds. The softened variant ("без вспышек",
- * D-009) swells in instead of hitting, has no screech or noise burst and is
- * heard as if through a wall.
+ * and dying within a couple of seconds. "Без вспышек" never plays a stinger
+ * at all (D-045), so there is no softened variant.
  */
 
 /** Seeded character of the stinger. */
@@ -49,27 +48,11 @@ export interface StingerShape {
   lowpassHz: number;
 }
 
-/**
- * One stinger. `strength` 0…1 scales it (0 is silence, null); `soft` is the
- * "без вспышек" variant.
- */
-export function stingerShape(strength: number, soft: boolean, character: StingerCharacter): StingerShape | null {
+/** One stinger. `strength` 0…1 scales it (0 is silence, null). */
+export function stingerShape(strength: number, character: StingerCharacter): StingerShape | null {
   const s = clamp01(strength);
   if (s === 0) return null;
   const cluster = STINGER_CLUSTER.map(([ratio, gain]) => ({ hz: character.rootHz * ratio, gain }));
-  if (soft) {
-    return {
-      duration: 2.6,
-      attack: 0.18,
-      gain: lerp(0.15, 0.4, s),
-      cluster,
-      bend: 0,
-      bendTime: 0,
-      boom: { fromHz: 70, toHz: 40, gain: 0.5, decay: 0.9 },
-      noise: { hz: 1200, gain: 0, decay: 0.2 },
-      lowpassHz: 1500,
-    };
-  }
   return {
     duration: 2.2,
     attack: 0.004,

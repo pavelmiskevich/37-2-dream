@@ -11,6 +11,7 @@ import { planFilm } from './timeline';
 const manifest = JSON.parse(manifestJson) as LibraryManifest;
 const film = fixtureFilm(normalizeSeed('DREAM-8F72-A19C-37B2'), 'short', manifest);
 const FLASHES_ON = { noFlash: false };
+const NO_FLASH = { noFlash: true };
 const plan = planFilm(film.shots, FLASHES_ON);
 const STILL = { aspect: 16 / 9, depth: true };
 const FLAT = { aspect: 16 / 9, depth: false };
@@ -34,15 +35,21 @@ describe('frameAt', () => {
     expect(at(flash!.at).overlay.white).toBe(1);
   });
 
-  it('hits the scare at its first frame and softens it without flashes', () => {
+  it('hits the scare at its first frame', () => {
     const scare = film.shots.find((shot) => shot.scare)!;
     const hit = at(scare.start + 0.01);
     expect(hit.scare.punch).toBeGreaterThan(0.9);
     expect(hit.scare.flash).toBeGreaterThan(0);
     expect(Math.hypot(hit.shakeX, hit.shakeY)).toBeGreaterThan(0);
-    const soft = at(scare.start + 0.01, STILL, { noFlash: true }, planFilm(film.shots, { noFlash: true }));
-    expect(soft.scare.flash).toBe(0);
-    expect(Math.hypot(soft.shakeX, soft.shakeY)).toBe(0);
+  });
+
+  it('replaces the scare with black without flashes (D-045)', () => {
+    const scare = film.shots.find((shot) => shot.scare)!;
+    const frame = at(scare.start + 0.01, STILL, NO_FLASH, planFilm(film.shots, NO_FLASH));
+    expect(frame.overlay.black).toBe(1);
+    expect(frame.overlay.white).toBe(0);
+    expect(frame.scare).toEqual({ punch: 0, flash: 0, shake: 0 });
+    expect(Math.hypot(frame.shakeX, frame.shakeY)).toBe(0);
   });
 
   it('keeps motion blur within its limit', () => {
@@ -78,6 +85,11 @@ describe('frameAt over films from generateFilm', { timeout: SLOW }, () => {
             }
             if (settings.noFlash) {
               expect(frame.overlay.white + frame.scare.flash).toBe(0);
+              // D-045: a scare is fully off — only a black frame sits in its place.
+              if (frame.shot.scare) {
+                expect(frame.overlay.black).toBe(1);
+                expect(frame.scare.punch + frame.scare.shake).toBe(0);
+              }
               // D-009, #115: the exposure flicker is softened to a quarter.
               expect(Math.abs(frame.look.exposure - 1)).toBeLessThanOrEqual(MAX_LOOK.flicker * NO_FLASH_FLICKER + 1e-9);
             }

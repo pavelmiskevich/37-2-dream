@@ -485,8 +485,7 @@ const STINGER_LEVEL = 0.8;
  * The scare's stinger: one-shot, like the creak. It plays into its own bus,
  * past the layers, the master volume and the muffle of the mix, so it cuts
  * through the silence and the muffling the film drops right before a scare.
- * Only its own low-pass dulls it: wide open for the hit, closed for the
- * softened ("без вспышек") variant.
+ * Only its own wide-open low-pass dulls it.
  */
 export class StingerVoice {
   private readonly character: StingerCharacter;
@@ -495,8 +494,8 @@ export class StingerVoice {
     this.character = { rootHz: randomIn(deriveRng(env.seed, 'stinger'), 290, 360) };
   }
 
-  play(strength: number, soft: boolean, destination: AudioNode): void {
-    const shape = stingerShape(strength, soft, this.character);
+  play(strength: number, destination: AudioNode): void {
+    const shape = stingerShape(strength, this.character);
     if (!shape) return;
     const { ctx, noise } = this.env;
     const at = ctx.currentTime + 0.005;

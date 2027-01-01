@@ -33,10 +33,10 @@ export const LENGTH_TEXT: Readonly<Record<DreamLength, string>> = {
   long: `2–3${NBSP}минуты`,
 };
 
-/** D-009: said before the dream, next to the switch. */
+/** D-009: said before the dream, next to the switch; what the switch gives is D-045. */
 export const FLASH_WARNING =
-  'Во сне бывают резкие вспышки, громкие звуки и скримеры. Если вы чувствительны к мерцанию света, включите «без вспышек».';
-export const NO_FLASH_LABEL = 'Без вспышек и резких скримеров';
+  'Во сне бывают резкие вспышки, громкие звуки и скримеры. Если вы чувствительны к мерцанию света или пугаетесь скримеров — включите «без вспышек»: во сне не будет ни вспышек, ни скримеров.';
+export const NO_FLASH_LABEL = 'Без вспышек и скримеров';
 
 export const PAUSE_TITLE = 'Пауза';
 export const PAUSE_RESUME = 'Продолжить';
