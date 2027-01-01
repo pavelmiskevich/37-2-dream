@@ -78,15 +78,15 @@ export function frameAt(
   const { shot, local } = at;
   const ended = time >= film.duration;
   // D-045: "без вспышек" never shows the scare frame; its place in the montage holds black.
-  const scared = shot.scare && settings.noFlash;
+  const suppressScare = shot.scare && settings.noFlash;
   // After the end the last cut holds closed (black, white or shut lids).
   const lastCut = plan.cuts[plan.cuts.length - 1];
-  const overlay = scared
+  const overlay = suppressScare
     ? SCARE_BLACK
     : ended
       ? (lastCut ? overlayAt(plan.cuts, lastCut.at - 1e-6) : NO_OVERLAY)
       : overlayAt(plan.cuts, time);
-  const scare = scared ? NO_SCARE : scareAt(shot, local, plan.scareFlash[at.index] ?? false, settings);
+  const scare = suppressScare ? NO_SCARE : scareAt(shot, local, plan.scareFlash[at.index] ?? false, settings);
 
   const imageAspect = asset?.aspect ?? 16 / 9;
   const strength = asset?.depth ? shot.parallax : 0;
