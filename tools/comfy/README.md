@@ -112,6 +112,7 @@ node tools/comfy/comfy.mjs import yard-day-dandelions_1320104 clip-fall-roof-plu
 | `--url` | `COMFY_URL`, поле `url` заказа или `http://100.105.208.82:8188` | Адрес ComfyUI |
 | `--out` | `tools/comfy/out`, у `run` — `tools/comfy/out/<имя заказа>` (вне git) | Результаты на отбор, запись очереди, отчёт |
 | `--library` | `apps/web/public/library` | Корень библиотеки |
+| `--catalog` | `tools/generation/prompts.json` | Каталог кадров для `import`. Для импорта кадров в другую библиотеку обязательно явно указать путь к копии каталога. Для одних клипов не требуется. |
 | `--variants N` | 1 | Сколько seed на задание: кадры +1, клипы +10, как при ручных повторах |
 | `--force` | — | Поставить заново то, что уже стоит в очереди |
 | `--wait` | — | `fetch` ждёт, пока очередь не опустеет (опрос раз в 15 с) |

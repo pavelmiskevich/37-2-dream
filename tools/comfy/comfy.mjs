@@ -50,6 +50,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
 /** The PC in the owner's Tailscale network (ComfyUI on its default port 8188). */
 export const DEFAULT_URL = 'http://100.105.208.82:8188';
+const DEFAULT_LIBRARY = join(REPO, 'apps/web/public/library');
 const STILL_CATALOG = join(REPO, 'tools/generation/prompts.json');
 const CLIP_CATALOG = join(HERE, 'clips.json');
 const WORKFLOWS = { still: join(HERE, 'workflows/still.json'), clip: join(HERE, 'workflows/clip.json') };
@@ -64,6 +65,7 @@ const USAGE = `Usage: node tools/comfy/comfy.mjs <check|run|queue still|queue cl
   --url <http://host:port>  ComfyUI server (COMFY_URL, default ${DEFAULT_URL})
   --out <dir>               results and queue.json (default tools/comfy/out, run: tools/comfy/out/<order name>)
   --library <dir>           library root (default apps/web/public/library)
+  --catalog <file>          still catalog for import (required for stills with a custom library)
   --variants <n>            seeds per job (+1 for stills, +10 for clips)
   --force                   queue again jobs already queued
   --wait                    fetch: wait until the queue is done
@@ -76,7 +78,8 @@ function options(argv) {
     options: {
       url: { type: 'string' },
       out: { type: 'string' },
-      library: { type: 'string', default: join(REPO, 'apps/web/public/library') },
+      library: { type: 'string', default: DEFAULT_LIBRARY },
+      catalog: { type: 'string' },
       variants: { type: 'string', default: '1' },
       force: { type: 'boolean', default: false },
       wait: { type: 'boolean', default: false },
@@ -354,7 +357,7 @@ async function runOrder(opts, path) {
 export function importResults(
   opts,
   {
-    catalogPath = STILL_CATALOG,
+    catalogPath = opts.catalog ?? STILL_CATALOG,
     convertStill: runConvertStill = convertStill,
     convertClip: runConvertClip = convertClip,
     writeManifest = writeJsonAtomic,
@@ -393,6 +396,9 @@ export function importResults(
     let scene;
     if (job.kind === 'still') {
       if (from > 0) throw new Error(`${target}: only a clip can be cut`);
+      if (resolve(opts.library) !== DEFAULT_LIBRARY && !opts.catalog && catalogPath === STILL_CATALOG) {
+        throw new Error('import: --library requires an explicit --catalog for stills; use a copy of prompts.json');
+      }
       scene = catalog.scenes.find((s) => s.id === job.id);
       if (!scene) throw new Error(`No still "${job.id}" in the catalog`);
       catalogText = updateStillCatalog(catalogText, catalog, { baseId: job.id, id, seed: job.seed });
