@@ -127,6 +127,7 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
   noFlash.checked = bench.noFlash;
   const noFlashLabel = el('label', 'film-gate-option');
   noFlashLabel.append(noFlash, ' без вспышек и резких скримеров');
+  let replay = false;
   const sleep = el('button', 'film-gate-sleep', 'Уснуть');
   sleep.type = 'button';
   const meta = el('p', 'film-gate-meta', `${film.seed} · ${film.length === 'short' ? '37 с' : `${Math.round(film.duration)} с`}`);
@@ -135,7 +136,6 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
 
   let audio: AudioEngine | null = null;
   let context: AudioContext | null = null;
-  let replay = false;
   const watch = async () => {
     // The previous run left the cache at the end of the film.
     if (replay) await player.load(film, bench.from);
