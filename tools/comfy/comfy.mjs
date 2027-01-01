@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ComfyClient, entryState, outputFiles } from './api.mjs';
+import { ComfyClient, OrderDeadlineError, entryState, outputFiles } from './api.mjs';
 import {
   clipJobs,
   orderReport,
@@ -291,8 +291,8 @@ async function runOrder(opts, path) {
   const order = parseOrder(readJson(path));
   const out = opts.outGiven ? opts.out : join(HERE, 'out', order.name);
   const o = { ...opts, out, wait: true };
-  const client = new ComfyClient(opts.url ?? order.url ?? DEFAULT_URL);
   const deadline = Date.now() + opts.maxMinutes * 60_000;
+  const client = new ComfyClient(opts.url ?? order.url ?? DEFAULT_URL, { deadline });
   mkdirSync(out, { recursive: true });
   const queuePath = join(out, 'queue.json');
   const finish = (code) => {
@@ -302,6 +302,16 @@ async function runOrder(opts, path) {
     return code;
   };
 
+  try {
+    return await runStages(client, order, o, queuePath, finish);
+  } catch (error) {
+    if (!(error instanceof OrderDeadlineError)) throw error;
+    console.log('Order time limit reached. Progress saved.');
+    return finish(EXIT.again);
+  }
+}
+
+async function runStages(client, order, opts, queuePath, finish) {
   await check(client);
   const stages = [];
   if (order.stills) stages.push(['still', order.stills, order.variants.stills]);
@@ -316,9 +326,9 @@ async function runOrder(opts, path) {
         await client.free();
         console.log(`Models unloaded before the ${kind}s.`);
       }
-      await submitJobs(client, kind, fresh, o);
+      await submitJobs(client, kind, fresh, opts);
     }
-    const waiting = await fetchResults(client, o, deadline);
+    const waiting = await fetchResults(client, opts, client.deadline);
     if (waiting > 0) {
       console.log(`NOT FINISHED: ${waiting} job(s) still on the PC. Run the same command again.`);
       return finish(EXIT.again);

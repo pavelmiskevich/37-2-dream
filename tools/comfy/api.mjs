@@ -15,30 +15,47 @@ export class ComfyError extends Error {
   }
 }
 
+export class OrderDeadlineError extends Error {
+  constructor() {
+    super('Order time limit reached');
+    this.name = 'OrderDeadlineError';
+  }
+}
+
 export class ComfyClient {
   /** `base` is the server address, e.g. `http://100.105.208.82:8000`. */
-  constructor(base, { fetch = globalThis.fetch, timeoutMs = 60_000 } = {}) {
+  constructor(base, { fetch = globalThis.fetch, timeoutMs = 60_000, deadline = Infinity } = {}) {
     this.base = base.replace(/\/+$/, '');
     this.fetch = fetch;
     this.timeoutMs = timeoutMs;
+    this.deadline = deadline;
   }
 
-  async request(path, init = {}) {
+  async request(path, init = {}, read = (response) => response) {
+    const remaining = this.deadline - Date.now();
+    if (remaining <= 0) throw new OrderDeadlineError();
+    const signal = AbortSignal.timeout(Math.ceil(Math.min(this.timeoutMs, remaining)));
     let response;
     try {
-      response = await this.fetch(`${this.base}${path}`, { signal: AbortSignal.timeout(this.timeoutMs), ...init });
+      response = await this.fetch(`${this.base}${path}`, { ...init, signal });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new ComfyError(`${init.method ?? 'GET'} ${path}: ${response.status} ${describeError(text)}`);
+      }
+      // The time limit covers the response body too, including large videos.
+      return await read(response);
     } catch (error) {
+      if (signal.aborted) {
+        if (remaining <= this.timeoutMs) throw new OrderDeadlineError();
+        throw new ComfyError(`ComfyUI request timed out after ${this.timeoutMs} ms`);
+      }
+      if (response) throw error;
       throw new ComfyError(`ComfyUI at ${this.base} is not reachable (${error?.cause?.code ?? error?.name ?? error}): is the PC on, ComfyUI running and listening on the network?`);
     }
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new ComfyError(`${init.method ?? 'GET'} ${path}: ${response.status} ${describeError(text)}`);
-    }
-    return response;
   }
 
   async json(path, init) {
-    return (await this.request(path, init)).json();
+    return this.request(path, init, (response) => response.json());
   }
 
   systemStats() {
@@ -85,7 +102,7 @@ export class ComfyClient {
   /** Bytes of an output file. */
   async view({ filename, subfolder = '', type = 'output' }) {
     const query = new URLSearchParams({ filename, subfolder, type });
-    return new Uint8Array(await (await this.request(`/view?${query}`)).arrayBuffer());
+    return new Uint8Array(await this.request(`/view?${query}`, {}, (response) => response.arrayBuffer()));
   }
 
   /** Unloads the models from video memory (instead of restarting ComfyUI between stills and clips). */
