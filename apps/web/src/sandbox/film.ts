@@ -102,15 +102,46 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     player.onFrame = (frame) => (hud.textContent = hudLine(film, frame, player, root));
   }
 
+  let audio: AudioEngine | null = null;
+  let context: AudioContext | null = null;
+  // Pause the picture synchronously, even if the audio clock takes time to stop.
+  const play = async () => {
+    let transition = 0;
+    const visibility = () => {
+      const current = ++transition;
+      if (document.hidden) {
+        player.pause();
+        void context?.suspend().catch((error: unknown) => console.warn('Audio pause failed', error));
+        return;
+      }
+      void (context?.resume() ?? Promise.resolve())
+        .then(() => {
+          if (current === transition && !document.hidden) player.resume();
+        })
+        .catch((error: unknown) => {
+          if (current !== transition) return;
+          player.stop();
+          showSandboxError(error);
+        });
+    };
+    const ended = player.play({ audio, from: bench.from });
+    document.addEventListener('visibilitychange', visibility);
+    if (document.hidden) visibility();
+    try {
+      await ended;
+    } finally {
+      transition++;
+      document.removeEventListener('visibilitychange', visibility);
+    }
+  };
+
   await player.load(film, bench.from);
   if (bench.hold) {
     player.hold(bench.from);
     return;
   }
   if (bench.autoplay) {
-    void player.play({ from: bench.from }).catch((error: unknown) => {
-      showSandboxError(error);
-    });
+    void play().catch((error: unknown) => showSandboxError(error));
     return;
   }
 
@@ -133,8 +164,6 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
   gate.append(title, warning, noFlashLabel, sleep, meta);
   document.body.append(gate);
 
-  let audio: AudioEngine | null = null;
-  let context: AudioContext | null = null;
   const watch = async () => {
     gate.hidden = true;
     player.settings = { noFlash: noFlash.checked };
@@ -142,7 +171,7 @@ export async function startFilmSandbox(canvas: HTMLCanvasElement): Promise<void>
     audio = context ? createAudioEngine(context, { seed: film.seed }) : null;
     let finished = false;
     try {
-      await player.play({ audio, from: bench.from });
+      await play();
       finished = true;
     } finally {
       audio?.dispose(finished ? 2 : 0.5);

@@ -110,3 +110,59 @@ describe('FilmPlayer end-boundary sound cues (#164)', () => {
     player.dispose();
   });
 });
+
+describe('FilmPlayer pause over a hidden tab (#219)', () => {
+  const manifest = JSON.parse(manifestJson) as LibraryManifest;
+
+  beforeEach(() => {
+    harness.now = 0;
+    harness.latency = 0;
+    harness.loop = null;
+  });
+
+  it('after a minute-long pause fires only the cues due after the resume, not the skipped minute', async () => {
+    const film = generateFilm(normalizeSeed('DREAM-0000-0000-0000'), 'short', manifest);
+    const events: SoundEvent[] = [];
+    const audio = {
+      handle(event: SoundEvent) {
+        events.push(event);
+      },
+    } as unknown as AudioEngine;
+
+    const player = new FilmPlayer({
+      canvas: {} as HTMLCanvasElement,
+      library: manifest,
+      root: '/library/',
+    });
+    await player.load(film);
+    void player.play({ audio });
+
+    for (let t = 0; t < 1; t += 1 / 60) {
+      harness.now = t;
+      harness.loop?.();
+    }
+    const firstSecond = events.length;
+    expect(firstSecond).toBeGreaterThan(0);
+
+    player.pause();
+    expect(player.paused).toBe(true);
+
+    // The hidden tab: a minute of the audio clock goes by while nothing plays.
+    harness.now += 60;
+    player.resume();
+    events.length = 0;
+
+    // A fifth of a second of frames after the resume.
+    const resumed = harness.now;
+    for (let t = resumed + 1 / 60; t < resumed + 0.2; t += 1 / 60) {
+      harness.now = t;
+      harness.loop?.();
+    }
+
+    // The film went on from where it stopped, not 60 seconds deep.
+    expect(player.stats.time).toBeCloseTo(1.2, 1);
+    // Not an avalanche of state commands: no more than an ordinary second fired.
+    expect(events.length).toBeLessThanOrEqual(firstSecond);
+    player.dispose();
+  });
+});
