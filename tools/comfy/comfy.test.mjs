@@ -227,7 +227,11 @@ describe('server answers', () => {
         }),
       }),
     });
-    await assert.rejects(client.view({ filename: 'clip.mp4' }), OrderDeadlineError);
+    await assert.rejects(client.view({ filename: 'clip.mp4' }),
+      (error) => error instanceof OrderDeadlineError && error.name === 'OrderDeadlineError');
+    const standalone = new ComfyClient('http://pc', { timeoutMs: 40, fetch: client.fetch });
+    await assert.rejects(standalone.view({ filename: 'clip.mp4' }),
+      (error) => error instanceof ComfyError && /timed out after 40 ms/.test(error.message));
   });
 
   it('says plainly when the PC does not answer', async () => {

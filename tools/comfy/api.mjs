@@ -18,6 +18,7 @@ export class ComfyError extends Error {
 export class OrderDeadlineError extends Error {
   constructor() {
     super('Order time limit reached');
+    this.name = 'OrderDeadlineError';
   }
 }
 
@@ -44,7 +45,10 @@ export class ComfyClient {
       // The time limit covers the response body too, including large videos.
       return await read(response);
     } catch (error) {
-      if (signal.aborted && remaining <= this.timeoutMs) throw new OrderDeadlineError();
+      if (signal.aborted) {
+        if (remaining <= this.timeoutMs) throw new OrderDeadlineError();
+        throw new ComfyError(`ComfyUI request timed out after ${this.timeoutMs} ms`);
+      }
       if (response) throw error;
       throw new ComfyError(`ComfyUI at ${this.base} is not reachable (${error?.cause?.code ?? error?.name ?? error}): is the PC on, ComfyUI running and listening on the network?`);
     }
