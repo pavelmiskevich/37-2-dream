@@ -306,7 +306,7 @@ describe('into the library', () => {
     const scene = catalog.scenes.find((s) => s.id === job.id);
     const asset = stillAsset(job, scene, { width: 1280, height: 720 });
     const known = library.assets.find((a) => a.kind === 'still' && a.generation.source === 'local-desktop');
-    assert.deepEqual(Object.keys(asset).sort(), Object.keys(known).filter((k) => k !== 'depth').sort());
+    assert.deepEqual(Object.keys(asset).sort(), Object.keys(known).filter((k) => !['depth', 'depthModel', 'depthLicense'].includes(k)).sort());
     assert.equal(asset.generation.seed, 1320105);
     const manifest = upsertAsset({ version: 1, assets: [{ id: 'a' }, { id: job.id, old: true }] }, asset);
     assert.deepEqual(manifest.assets.map((a) => a.id), ['a', job.id]);
