@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ComfyClient, ComfyError, entryState, outputFiles } from './api.mjs';
 import { importResults } from './comfy.mjs';
 import { clipJobs, defaultStillSeed, parseImportTarget, parseTarget, readJson, stillJobs, stillPrompt, stillSeed, variantId, withVariants } from './jobs.mjs';
-import { addCatalogVariant, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
+import { addCatalogVariant, checkClipDuration, clipAsset, crop169, setCatalogSeed, stillAsset, updateStillCatalog, upsertAsset } from './library.mjs';
 import { buildClip, buildStill, modelFiles, only, readWorkflow } from './workflows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -244,6 +244,15 @@ describe('into the library', () => {
     assert.deepEqual(Object.keys(asset.generation), Object.keys(swing.generation));
   });
 
+  it('requires at least 2.5 seconds before and after encoding a clip', () => {
+    checkClipDuration(2.5);
+    checkClipDuration(4, 1.5);
+    assert.throws(() => checkClipDuration(4 - 1 / 24, 1.5), /at least 2.5/);
+    assert.throws(() => checkClipDuration(2.5 - 1 / 24), /at least 2.5/);
+    for (const duration of [0, NaN, Infinity]) assert.throws(() => checkClipDuration(duration));
+    assert.throws(() => checkClipDuration(3, -1));
+  });
+
   it('names variants of one id and reads the cut of a clip (#155)', () => {
     assert.equal(variantId('clip-drop-window-ledge', 1), 'clip-drop-window-ledge');
     assert.equal(variantId('clip-drop-window-ledge', 3), 'clip-drop-window-ledge-3');
@@ -442,6 +451,50 @@ describe('importResults consistency (#163)', () => {
     model: 'Tongyi-MAI/Z-Image-Turbo',
     license: 'Apache-2.0',
     files: [`${id}_${seed}.png`],
+  });
+
+  it('requires a listed file for multiple outputs and cuts the selected clip', () => {
+    const f = makeFixture();
+    try {
+      const files = ['clip-one_1001-1.mp4', 'clip-one_1001-2.mp4'];
+      f.writeResult('clip-one_1001', { ...clipJob('clip-one', 1001), files }, 'first');
+      const second = join(f.out, files[1]);
+      writeFileSync(second, 'second');
+      const opts = { library: f.lib, out: f.out };
+      const before = readFileSync(f.manifestPath, 'utf8');
+      for (const target of ['clip-one_1001', 'clip-one_1001.json', 'clip-one_1001-3.mp4']) {
+        assert.throws(
+          () => importResults({ ...opts, positionals: [target] }, f.fakeDeps()),
+          /choose one of .*clip-one_1001-2.mp4/i,
+        );
+        assert.equal(readFileSync(f.manifestPath, 'utf8'), before);
+        assert.equal(existsSync(join(f.lib, 'clips/clip-one.mp4')), false);
+      }
+      const deps = f.fakeDeps();
+      importResults({ ...opts, positionals: [second + ':1.5'] }, {
+        ...deps,
+        convertClip: (src, dst, { from }) => {
+          assert.equal(from, 1.5);
+          return deps.convertClip(src, dst);
+        },
+      });
+      assert.equal(readFileSync(join(f.lib, 'clips/clip-one.mp4'), 'utf8'), 'converted:second');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('rejects an unlisted file even for a single output', () => {
+    const f = makeFixture();
+    try {
+      f.writeResult('yard-base_105', stillJob('yard-base', 105), 'still');
+      const accept = (target) => importResults({ library: f.lib, out: f.out, positionals: [target] }, f.fakeDeps());
+      assert.throws(() => accept('yard-base_105-2.png'), /choose one of .*yard-base_105.png/i);
+      accept('yard-base_105.png');
+      assert.equal(readFileSync(join(f.lib, 'stills/yard-base.webp'), 'utf8'), 'converted:still');
+    } finally {
+      f.cleanup();
+    }
   });
 
   it('leaves no orphan media when a later item is missing, and succeeds on retry', () => {
