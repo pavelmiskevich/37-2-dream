@@ -24,6 +24,7 @@ import argparse
 import dataclasses
 import gc
 import hashlib
+import importlib.metadata
 import json
 import os
 import sys
@@ -346,19 +347,26 @@ def cleanup_orphan_stills(
 
 
 class EmbedCache:
-    """Encoded prompts on disk, one safetensors file per (model, dtype, prompt).
+    """Encoded prompts on disk, keyed by encoder versions, model, dtype and prompt.
 
-    The key does not depend on the device: a cache filled on the desktop can be
-    copied to the laptop, which then never loads the text encoder.
+    Devices are not keyed separately. Sharing requires identical package
+    versions, including local build tags such as +cu128 and +xpu.
     """
 
-    FORMAT = 1
+    FORMAT = 2
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
+        self.versions = {}
+        for package in ("torch", "diffusers", "transformers"):
+            try:
+                self.versions[package] = importlib.metadata.version(package)
+            except importlib.metadata.PackageNotFoundError:
+                # Tests and dry runs work without installing the generation stack.
+                self.versions[package] = None
 
     def path(self, model_id: str, dtype: str, prompt: str) -> Path:
-        key = "\n".join((f"v{self.FORMAT}", model_id, dtype, prompt))
+        key = json.dumps([self.FORMAT, self.versions, model_id, dtype, prompt], sort_keys=True)
         return self.root / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()[:32]}.safetensors"
 
     def has(self, model_id: str, dtype: str, prompt: str) -> bool:

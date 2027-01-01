@@ -169,7 +169,34 @@ class ManifestTest(unittest.TestCase):
 
 
 class EmbedCacheTest(unittest.TestCase):
-    def test_key_depends_on_model_dtype_and_prompt_only(self) -> None:
+    def test_key_changes_with_each_encoder_dependency_without_deleting_old_files(self) -> None:
+        from unittest.mock import patch
+
+        versions = {"torch": "1", "diffusers": "2", "transformers": "3"}
+        with tempfile.TemporaryDirectory() as tmp, patch("importlib.metadata.version", side_effect=versions.get):
+            def key() -> Path:
+                return generate.EmbedCache(Path(tmp)).path("m", "bfloat16", "a yard")
+
+            old = key()
+            old.write_bytes(b"existing")
+            for package, version in versions.items():
+                with self.subTest(package=package):
+                    versions[package] = "4"
+                    self.assertFalse(key().exists())
+                    versions[package] = version
+                    self.assertEqual(key().read_bytes(), b"existing")
+
+    def test_torch_build_tags_do_not_share_embeddings(self) -> None:
+        from unittest.mock import patch
+
+        versions = {"torch": "2.8.0+cu128", "transformers": "1", "diffusers": "2"}
+        with patch("importlib.metadata.version", side_effect=versions.get):
+            cuda = generate.EmbedCache(Path("cache"))
+            versions["torch"] = "2.8.0+xpu"
+            xpu = generate.EmbedCache(Path("cache"))
+        self.assertNotEqual(cuda.path("m", "bfloat16", "yard"), xpu.path("m", "bfloat16", "yard"))
+
+    def test_key_depends_on_model_dtype_and_prompt(self) -> None:
         cache = generate.EmbedCache(Path("cache"))
         path = cache.path("m", "bfloat16", "a yard")
         self.assertEqual(path, generate.EmbedCache(Path("cache")).path("m", "bfloat16", "a yard"))
