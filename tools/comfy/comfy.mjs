@@ -24,7 +24,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ComfyClient, entryState, outputFiles } from './api.mjs';
@@ -396,7 +396,8 @@ export function importResults(
     let scene;
     if (job.kind === 'still') {
       if (from > 0) throw new Error(`${target}: only a clip can be cut`);
-      if (resolve(opts.library) !== DEFAULT_LIBRARY && !opts.catalog && catalogPath === STILL_CATALOG) {
+      // Use the host's path comparison rules, including Windows drive-letter casing.
+      if (relative(DEFAULT_LIBRARY, opts.library) !== '' && !opts.catalog && catalogPath === STILL_CATALOG) {
         throw new Error('import: --library requires an explicit --catalog for stills; use a copy of prompts.json');
       }
       scene = catalog.scenes.find((s) => s.id === job.id);
